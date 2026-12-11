@@ -374,7 +374,7 @@ export function createFx(scene, quality = 1) {
       }
     },
     sparkles(x, y, z, n = 12, color = '#ffffff', radius = 2) {
-      for (let i = 0; i < count(n); i++) spark.spawn({ x: x + rnd(-radius, radius), y: y + rnd(0, radius * 1.5), z: z + rnd(-radius, radius), vy: rnd(0.3, 1.5), life: rnd(0.5, 1.2), size: rnd(1, 2.6), size1: 0.1, color })
+      for (let i = 0; i < count(n); i++) spark.spawn({ x: x + rnd(-radius, radius), y: y + rnd(0, radius * 1.5), z: z + rnd(-radius, radius), vy: rnd(0.3, 1.5), life: rnd(0.5, 1.2), size: rnd(0.6, 1.6), size1: 0.1, color })
     },
     confetti(x, y, z, n = 120, spread = 7) {
       for (let i = 0; i < count(n); i++) {

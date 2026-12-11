@@ -1,5 +1,7 @@
 // Every tunable constant lives here; the rest of src/ holds no theme values.
 
+import { CAL, CANYON_LENGTH, DINOS as ZONE_DINOS, ECON, ZONES as ZONE_LIST } from './zones.js'
+
 // --- Identity -------------------------------------------------------------
 export const GAME_SLUG = 'dino-harpoon' // slug registered on bloxity.io
 export const GAME_TITLE = 'Dino Harpoon'
@@ -7,17 +9,23 @@ export const GAME_TITLE = 'Dino Harpoon'
 // Forces the Bloxity SDK and avatar CDN to be treated as unavailable (see .env.example).
 export const DEV_MODE = import.meta.env.VITE_DEV_MODE === 'true'
 
+// Game server (../Pull-a-dino-backend, net.js). Dev: VITE_SERVER_URL_DEV or a local `npm start`;
+// production resolves the endpoint through the Bloxity SDK instead.
+export const SERVER_URL = import.meta.env.DEV ? import.meta.env.VITE_SERVER_URL_DEV || 'ws://localhost:2567' : ''
+export const NET = { retry: 2, retryMax: 30, rejoin: 1, requestTimeout: 6 } // s
+
 // --- World (metres: +X east, +Z south, +Y up) -------------------------------
 // The hub is a walled, checker-grass plaza (+Z). An orange path runs north from
 // spawn to the arch, then a wooden dock juts out over a long canyon of mud that
 // runs north (-Z). The throw pad sits at the end of the dock.
 export const GROUND_Y = 0
-export const HUB = { front: -2, back: 104, halfWidth: 52, wall: 9, gap: 9, tile: 4 }
+export const HUB = { front: -2, back: 176, halfWidth: 52, wall: 9, gap: 9, tile: 4 }
 export const PATH = { halfWidth: 4, spur: 2.6 } // main path half-width; side paths to plots/stations
 export const ARCH_Z = 12
 export const DOCK = { from: 5, to: -10, halfWidth: 4.6, y: 0.3 } // z range of the planks
 export const PAD = { x: 0, z: -5.5, radius: 2.6 } // throw pad on the dock (y = DOCK.y)
-export const CANYON = { floorY: -7, start: -2, end: -770, halfWidth: 34, wallRun: 18, wallTop: 14 }
+// The canyon runs 30 zones long (zones.js ZONE_LEN each) past the pad, plus a little run-out.
+export const CANYON = { floorY: -7, start: -2, end: -(CANYON_LENGTH + 30), halfWidth: 34, wallRun: 18, wallTop: 14 }
 export const SPAWN = { x: 0, y: 0.05, z: 90 }
 export const SPAWN_FACING = Math.PI // yaw the character faces on spawn (PI = toward -Z)
 // Hub stations: walking into the dashed circle in front of one opens its window.
@@ -29,10 +37,14 @@ export const STATIONS = [
   { id: 'eggs', x: 27, z: 78, yaw: -Math.PI / 2, title: 'EGGS' },
 ]
 // Plots on the west side; the first is yours, the others stay empty (single player).
+// The hub runs south past spawn (HUB.back) to fit the three plots behind it.
 export const PLOTS = [
   { x: -31, z: 78, w: 26, d: 20, mine: true },
   { x: -31, z: 54, w: 26, d: 20 },
   { x: -31, z: 30, w: 26, d: 20 },
+  { x: -31, z: 102, w: 26, d: 20 },
+  { x: -31, z: 126, w: 26, d: 20 },
+  { x: -31, z: 150, w: 26, d: 20 },
 ]
 
 // --- Player modes (modes.js) -------------------------------------------------
@@ -313,34 +325,32 @@ export const THROW = {
     { min: 0.45, text: 'GOOD', color: '#ffb02e', q: 0.68 },
     { min: 0, text: 'WEAK', color: '#ff5a4a', q: 0.45 },
   ],
-  // distance (m) = (base + k * sqrt(power)) * stop quality * boosts, +-jitter
-  distBase: 25,
-  distK: 14,
+  // distance (m) = zones.js distForPower(power x boosts) * stop quality, +-jitter. Each zone has
+  // a power threshold (ZONES[n].power), fitted by tools/econ-sim.mjs for a ~5 h run to zone 30.
   jitter: 0.06,
-  maxDistance: 700,
-  // flight: seconds = flightBase + distance / flightRate (capped), apex height = apexBase + distance * apexK
+  maxDistance: CANYON_LENGTH - 1,
+  // flight: seconds = flightBase + distance / flightRate (capped), apex = min(apexMax, apexBase + distance * apexK)
   flightBase: 1.25,
-  flightRate: 150,
-  flightMax: 5.2,
+  flightRate: 400,
+  flightMax: 6.5,
   apexBase: 9,
   apexK: 0.16,
-  // power gain at a perfect stop = (gainBase + power * gainK) * harpoon power multiplier
-  gainBase: 10,
-  gainK: 0.02,
+  apexMax: 80,
+  // power gain at a perfect stop = gainBase * harpoon power multiplier (no compounding:
+  // power comes from throws, harpoons, the bench and % gifts)
+  gainBase: ECON.gainBase,
+  gainK: 0,
   luckPerMetre: 0.045, // luck = 1 + distance * this, times the multipliers
   superEvery: 15, // throws to fill the Super Throw bar
   superLuck: 3,
-  superDistance: 1.4,
+  superPower: 1.5, // the super throw multiplies power for its distance
   autoQuality: [0.74, 0.97], // AUTO throws stop the slider somewhere in this band
 }
 
 // --- Zones (canyon, by distance from the pad) -------------------------------------------
-// tiers: sub-zone start distances (I, II, III) and their luck multipliers.
-export const ZONES = [
-  { id: 'mud', name: 'MUD', title: 'Mud Flats', from: 0, to: 250, tiers: [0, 85, 170], tierLuck: [1, 1.2, 1.4], cash: 1, color: '#c8703f', floor: ['#bf6a42', '#a2553a'], egg: { price: 750, luck: 1.5 } },
-  { id: 'swamp', name: 'SWAMP', title: 'Sludge Swamp', from: 250, to: 430, tiers: [250, 310, 370], tierLuck: [1.5, 1.7, 1.9], cash: 1.8, color: '#5f9a3a', floor: ['#6f7d3c', '#56632e'], egg: { price: 40000, luck: 1.5 } },
-  { id: 'tar', name: 'TAR', title: 'Tar Pits', from: 430, to: 760, tiers: [430, 530, 630], tierLuck: [2, 2.3, 2.6], cash: 3.2, color: '#4a3550', floor: ['#3b3140', '#2a222e'], egg: { price: 1500000, luck: 1.5 } },
-]
+// 30 themed zones, built in zones.js: { id, name, title, color, floor, look (canyon dressing),
+// from, to, tiers (I/II/III start distances), tierLuck, power (threshold), cash, scale, egg }.
+export const ZONES = ZONE_LIST
 
 // --- Rarity tiers (by odds 1 in N) ------------------------------------------------------
 export const RARITIES = [
@@ -364,65 +374,73 @@ export const LUCK_LABELS = [
 ]
 
 // --- Dinos ---------------------------------------------------------------------------------
-// species: raptor | rex | spino | trike | stego | ankylo | brachio | ptero | parasaur | dilo
-// c: [body, belly, accent, eye-ring]; hat: none | crown | party | top | shades | halo | horns | bandana | flower
-// glow: an aura colour for the rarest ones. size scales the model.
-export const DINOS = {
-  mud: [
-    { id: 'mud-runner', name: 'Mud Runner', species: 'raptor', odds: 3, c: ['#9a6b45', '#e1c9a2', '#5e3f28'] },
-    { id: 'pebble-stego', name: 'Pebble Stego', species: 'stego', odds: 6, c: ['#8d9a5a', '#dfd7a8', '#c46f3f'] },
-    { id: 'puddle-trike', name: 'Puddle Trike', species: 'trike', odds: 14, c: ['#6aa0b8', '#e6e0c6', '#f0b050'] },
-    { id: 'lanky-lou', name: 'Lanky Lou', species: 'brachio', odds: 35, c: ['#78b85c', '#e6e3b4', '#4f7d3b'] },
-    { id: 'clay-knocker', name: 'Clay Knocker', species: 'ankylo', odds: 61, c: ['#c07a4a', '#ead2a8', '#6e4330'], hat: 'bandana' },
-    { id: 'dusty-glider', name: 'Dusty Glider', species: 'ptero', odds: 211, c: ['#d59b5b', '#f4e1bd', '#8c4a2e'] },
-    { id: 'honker', name: 'Honker', species: 'parasaur', odds: 640, c: ['#5aa3d9', '#f2ead0', '#ff7a3d'], hat: 'party' },
-    { id: 'frill-flicker', name: 'Frill Flicker', species: 'dilo', odds: 1190, c: ['#7ccf5a', '#f6efc8', '#ff4f6a'] },
-    { id: 'boss-chomper', name: 'Boss Chomper', species: 'rex', odds: 4800, c: ['#4f8f3c', '#e8dca8', '#2e5a26'], hat: 'crown', size: 1.15 },
-    { id: 'moonclaw', name: 'Moonclaw', species: 'raptor', odds: 12000, c: ['#3c4a8f', '#c9d4ff', '#9ad0ff'], hat: 'halo', glow: '#8fb4ff', size: 1.1 },
-    { id: 'disco-sailback', name: 'Disco Sailback', species: 'spino', odds: 45000, c: ['#2f54d9', '#e9ecf7', '#ff3fae'], hat: 'shades', glow: '#5ff7ff', size: 1.25 },
-  ],
-  swamp: [
-    { id: 'lily-hopper', name: 'Lily Hopper', species: 'raptor', odds: 4, c: ['#5c9a4a', '#dbe7b0', '#e86a9c'] },
-    { id: 'mossback', name: 'Mossback', species: 'stego', odds: 9, c: ['#5f7a3a', '#c9cf98', '#8cc63f'] },
-    { id: 'lilypad-trike', name: 'Lilypad Trike', species: 'trike', odds: 28, c: ['#3f8f7a', '#dfe9c0', '#ff9ec7'], hat: 'flower' },
-    { id: 'reed-neck', name: 'Reed Neck', species: 'brachio', odds: 90, c: ['#7f9a52', '#ecebc2', '#4a6a2e'] },
-    { id: 'bog-basher', name: 'Bog Basher', species: 'ankylo', odds: 330, c: ['#4d6b55', '#c8d3b0', '#2f3f33'] },
-    { id: 'fogwing', name: 'Fogwing', species: 'ptero', odds: 950, c: ['#9fb4c4', '#eef3f6', '#5f7f99'] },
-    { id: 'toxic-frill', name: 'Toxic Frill', species: 'dilo', odds: 2600, c: ['#9be33a', '#f1ffc8', '#b03cff'], glow: '#b8ff5a' },
-    { id: 'swamp-monarch', name: 'Swamp Monarch', species: 'rex', odds: 9500, c: ['#2f6b4f', '#d8e6b8', '#ffcf3f'], hat: 'crown', size: 1.15 },
-    { id: 'lotus-sailback', name: 'Lotus Sailback', species: 'spino', odds: 30000, c: ['#e66fa6', '#fff0f6', '#7fe0a0'], hat: 'flower', glow: '#ffb0d6', size: 1.2 },
-    { id: 'bayou-titan', name: 'Bayou Titan', species: 'brachio', odds: 120000, c: ['#1f8f7f', '#cff7ec', '#7dffcf'], hat: 'crown', glow: '#5fffe0', size: 1.3 },
-  ],
-  tar: [
-    { id: 'tar-dasher', name: 'Tar Dasher', species: 'raptor', odds: 6, c: ['#3c3440', '#8f8796', '#ff7a2e'] },
-    { id: 'obsidian-plates', name: 'Obsidian Plates', species: 'stego', odds: 15, c: ['#2a2733', '#77708a', '#7b5cff'] },
-    { id: 'magma-horn', name: 'Magma Horn', species: 'trike', odds: 55, c: ['#5a2f2a', '#c7a08a', '#ff6a1f'] },
-    { id: 'smokestack', name: 'Smokestack', species: 'brachio', odds: 220, c: ['#59565e', '#bdb8c4', '#2c2a30'], hat: 'top' },
-    { id: 'cinder-club', name: 'Cinder Club', species: 'ankylo', odds: 780, c: ['#3e3033', '#a8857a', '#ff8a3a'] },
-    { id: 'ash-wing', name: 'Ash Wing', species: 'ptero', odds: 2400, c: ['#6e6a72', '#d8d3dc', '#ff4f2e'], glow: '#ff9a5a' },
-    { id: 'volcano-honker', name: 'Volcano Honker', species: 'parasaur', odds: 7000, c: ['#8f2f22', '#ffcfa0', '#ffb02e'], hat: 'horns' },
-    { id: 'lava-rex', name: 'Lava Rex', species: 'rex', odds: 16000, c: ['#2b1d1f', '#ff9a3d', '#ff4a1a'], hat: 'horns', glow: '#ff6a2a', size: 1.2 },
-    { id: 'molten-sailback', name: 'Molten Sailback', species: 'spino', odds: 60000, c: ['#3a1f2a', '#ffd27a', '#ff3d1f'], hat: 'crown', glow: '#ff8a3a', size: 1.3 },
-    { id: 'void-emperor', name: 'Void Emperor', species: 'rex', odds: 300000, c: ['#14121f', '#6b4fd9', '#d2a8ff'], hat: 'halo', glow: '#a77bff', size: 1.4 },
-  ],
-}
-// Cash per second a dino earns = odds * this * zone cash multiplier (rounded, min 1).
-export const INCOME_PER_ODDS = 0.38
+// Per zone id (zones.js): the hand-made Mud / Swamp / Tar pools plus 8 generated dinos for every
+// other zone. species: raptor | rex | spino | trike | stego | ankylo | brachio | ptero | parasaur | dilo
+// c: [body, belly, accent]; hat; glow (aura); size; rarity = index into RARITIES within its zone.
+export const DINOS = ZONE_DINOS
+// Cash per second = zones.js incomeFor(odds, zone cash): odds^ECON.incomeExp x zone cash.
 
 // --- Shop (cash only: nothing in this game costs premium currency) --------------------------
-export const HARPOONS = [
-  { id: 'wood', name: 'Wooden Harpoon', price: 0, power: 1, luck: 1, trail: '#ffe066', shaft: '#8a5a32', tip: '#d8792f' },
-  { id: 'bone', name: 'Bone Spear', price: 1500, power: 1.5, luck: 1.15, trail: '#ffffff', shaft: '#efe6d2', tip: '#f8f4ea' },
-  { id: 'iron', name: 'Iron Harpoon', price: 20000, power: 2.2, luck: 1.35, trail: '#7fd3ff', shaft: '#5d4a3a', tip: '#b8c4cf' },
-  { id: 'gold', name: 'Golden Harpoon', price: 250000, power: 3.5, luck: 1.6, trail: '#ffd23f', shaft: '#7a4a1f', tip: '#ffd23f' },
-  { id: 'crystal', name: 'Crystal Harpoon', price: 3000000, power: 5, luck: 2, trail: '#c77dff', shaft: '#4a3a7a', tip: '#d9b8ff' },
-  { id: 'volcano', name: 'Volcano Harpoon', price: 40000000, power: 8, luck: 2.6, trail: '#ff6b2b', shaft: '#2b1d1f', tip: '#ff5a1f' },
+// Harpoons: 38 tiers bought in order at the HARPOONS stand (cash only, never premium currency).
+// luck = +pct% luck (multiplier 1 + pct / 100); power = the throw-power gain multiplier.
+// Look: shaft / tip / wrap colours, card background (bg top -> bottom), tip `style`
+// (barbed | leaf | hook | star | crystal | bolt | blade | trident | bident) and an optional
+// `deco` near the tip (vines | gem | spikeball | ring | sun | wings). The ids are mirrored by
+// the backend (Pull-a-dino-backend src/constants.ts HARPOON_IDS): keep the order in step.
+const HARPOON_TABLE = [
+  // id, name, +luck %, price, shaft, tip, wrap, bg top, bg bottom, style, deco
+  ['rusty', 'Rusty Harpoon', 0, 0, '#7a4a2a', '#a0522d', '#c9a36a', '#f6ebe0', '#d9b8a0', 'barbed'],
+  ['wooden', 'Wooden Harpoon', 8, 12, '#a0703c', '#8a5a2c', '#6aa84f', '#eef5dc', '#b8cc90', 'leaf', 'vines'],
+  ['bone', 'Bone Harpoon', 15, 30, '#f4eee0', '#ece6d6', '#b07a50', '#ffffff', '#efeae0', 'hook'],
+  ['stone', 'Stone Harpoon', 25, 70, '#6b4a2e', '#727884', '#d8b870', '#eef1f6', '#b0b8c4', 'leaf'],
+  ['iron', 'Iron Harpoon', 35, 200, '#59606b', '#c8d4e0', '#3a4048', '#e6f0ff', '#9ab8e0', 'barbed'],
+  ['gold', 'Gold Harpoon', 50, 700, '#fff4d8', '#ffd23f', '#ff9a2e', '#fff4c8', '#ffc85a', 'leaf'],
+  ['obsidian', 'Obsidian Harpoon', 70, 2500, '#2a2236', '#3a2a5a', '#c26cff', '#dcc6ff', '#8a5ac8', 'star'],
+  ['crystal', 'Crystal Harpoon', 95, 15000, '#b8c4d8', '#9af0ff', '#c08aff', '#ecfdff', '#7fe0f8', 'crystal'],
+  ['amber', 'Amber Harpoon', 120, 75000, '#8a5a2a', '#ffb02e', '#3a2a14', '#ffe6bc', '#f0a050', 'leaf', 'gem'],
+  ['lava', 'Lava Harpoon', 160, 600000, '#2a1a1a', '#ff5a1f', '#ff9a2e', '#ffbc9a', '#f07050', 'barbed'],
+  ['meteor', 'Meteor Harpoon', 200, 5e6, '#2a2a3a', '#e0a060', '#ffb02e', '#ffc8aa', '#f08060', 'leaf', 'spikeball'],
+  ['thunder', 'Thunder Harpoon', 270, 7e7, '#2a3a9a', '#ffe040', '#ffffff', '#d8f0ff', '#d8f0a0', 'bolt'],
+  ['cosmic', 'Cosmic Harpoon', 350, 2.5e9, '#3a2a7a', '#ffe066', '#ff7ad9', '#e4d6ff', '#9a7aff', 'star', 'ring'],
+  ['frost', 'Frost Harpoon', 450, 1e11, '#cfe8ff', '#7fd3ff', '#ffffff', '#f2fbff', '#a8dcff', 'crystal'],
+  ['rainbow', 'Rainbow Harpoon', 550, 4e12, '#ffffff', '#e0e8ff', '#ff7ad9', '#ffffff', '#ffc8f0', 'leaf', 'ring'],
+  ['void', 'Void Harpoon', 700, 3e13, '#1a1424', '#2a1a3a', '#ff4fd8', '#dcb0ff', '#8a4ad0', 'leaf'],
+  ['sun', 'Sun Harpoon', 900, 2.5e14, '#fff8e0', '#ffe066', '#ffb02e', '#fff8d6', '#ffd070', 'leaf', 'sun'],
+  ['dragon', 'Dragon Harpoon', 1150, 2e15, '#a01a2a', '#ff3a3a', '#5a0a14', '#ffbcae', '#e06050', 'barbed', 'wings'],
+  ['shark', 'Shark Harpoon', 1400, 1.5e16, '#3a7ad0', '#e0f0ff', '#ff4a4a', '#e4f6ff', '#7ab8f0', 'hook'],
+  ['galaxy', 'Galaxy Harpoon', 1800, 1.2e17, '#1a1a4a', '#a77bff', '#5fd0ff', '#d0c8ff', '#5a4ad0', 'star', 'ring'],
+  ['angel', 'Angel Harpoon', 2300, 1e18, '#ffffff', '#ffd23f', '#ffe9a0', '#fffcec', '#fff0c0', 'leaf', 'wings'],
+  ['omega', 'Omega Harpoon', 2900, 1e19, '#2a2a3a', '#ff4a3a', '#5fff9a', '#ffe0fa', '#ff9ae8', 'barbed', 'ring'],
+  ['aurora', 'Aurora Harpoon', 3500, 4e19, '#e8f4ff', '#b8f0ff', '#a0ffd8', '#e6ecff', '#a8c8f8', 'crystal', 'gem'],
+  ['atlantis', 'Atlantis Harpoon', 4200, 1.4e20, '#2a7a8a', '#ffd23f', '#1a4a5a', '#d0f6fa', '#6acfd8', 'trident'],
+  ['nebula', 'Nebula Harpoon', 5000, 4e20, '#4a2a8a', '#ff7ad9', '#7fe0ff', '#f4d0ff', '#b07ae8', 'star', 'ring'],
+  ['royal', 'Royal Harpoon', 6000, 1e21, '#2a3ab0', '#e8f0ff', '#ffd23f', '#eceff8', '#a8b0d0', 'leaf', 'gem'],
+  ['samurai', 'Samurai Harpoon', 7100, 2.4e21, '#1a1a1a', '#e8e8f0', '#c02a3a', '#ffdce4', '#e88a9a', 'blade'],
+  ['phoenix', 'Phoenix Harpoon', 8400, 5e21, '#ff8a2e', '#ffd23f', '#c02a1a', '#ffd6aa', '#ff9050', 'barbed', 'wings'],
+  ['sovereign', 'Sovereign Harpoon', 9900, 1e22, '#e8e0f0', '#fff0c0', '#a77bff', '#fffaec', '#ffe0b8', 'leaf', 'ring'],
+  ['celestial', 'Celestial Harpoon', 11800, 2.5e22, '#e0e8ff', '#ffffff', '#7fb8ff', '#eef4ff', '#b0c8ff', 'crystal', 'sun'],
+  ['eclipse', 'Eclipse Harpoon', 13900, 5e22, '#1a1424', '#ffb02e', '#ff6a2e', '#ffd6b8', '#7a4a8a', 'leaf', 'ring'],
+  ['seraph', 'Seraph Harpoon', 16300, 1.1e23, '#fff8e0', '#fff4c0', '#ffd23f', '#fffcec', '#fff0c0', 'leaf', 'sun'],
+  ['rift', 'Rift Harpoon', 19300, 2.5e23, '#4a4a5a', '#2a1a3a', '#ff7ad9', '#f4bcff', '#c060e0', 'star', 'spikeball'],
+  ['genesis', 'Genesis Harpoon', 22800, 5.5e23, '#d0e8ff', '#ffd8a0', '#ff7ad9', '#e6fcff', '#90e8f0', 'crystal', 'ring'],
+  ['infinity', 'Infinity Harpoon', 26900, 1.2e24, '#8a8ab0', '#fff0d0', '#ffd23f', '#fffae6', '#ffd8a0', 'leaf', 'gem'],
+  ['worldroot', 'Worldroot Spear', 31900, 2.6e24, '#2a5a2a', '#e0d0a0', '#7fff6a', '#d8ffe6', '#70e0a0', 'leaf', 'vines'],
+  ['thunderbolt', 'Thunderbolt Spear', 37700, 5.7e24, '#e8e8f0', '#ffd23f', '#a0c8ff', '#fafaff', '#e0e0f0', 'bolt', 'wings'],
+  ['hades', 'Hades Bident', 44500, 1.25e25, '#c8c8e0', '#5a3a8a', '#a77bff', '#dedcff', '#9a8ae0', 'bident', 'ring'],
 ]
+export const HARPOONS = HARPOON_TABLE.map(([id, name, pct, price, shaft, tip, wrap, bgTop, bgBottom, style, deco = ''], i) => ({
+  id, name, tier: i + 1, pct, shaft, tip, wrap, style, deco,
+  luck: 1 + pct / 100,
+  power: +Math.pow(ECON.harpoonPowerGrowth, i).toPrecision(3), // power gain x this
+  price: CAL.harpoon?.[i] ?? price, // fitted by tools/econ-sim.mjs
+  trail: tip,
+  bg: [bgTop, bgBottom],
+}))
 // Per-throw offers next to the meter. Price = max(min, income per second * secs).
 export const OFFERS = [
-  { id: 'luck100', name: '100x LUCK', sub: 'this throw', luck: 100, min: 2500, secs: 300, big: true },
+  { id: 'luck100', name: '100x LUCK', sub: 'x100 luck', luck: 100, min: 2500, secs: 300, big: true },
   { id: 'clover', name: 'CLOVER CHARM', sub: 'x5 luck', luck: 5, min: 400, secs: 45, color: '#3fbf6a' },
-  { id: 'lava', name: 'LAVA LAUNCH', sub: '+60% distance', distance: 1.6, min: 600, secs: 60, color: '#ff8a2e' },
+  { id: 'lava', name: 'LAVA LAUNCH', sub: '+60% power', distance: 1.6, min: 600, secs: 60, color: '#ff8a2e' },
   { id: 'rainbow', name: 'RAINBOW BOARD', sub: 'x10 luck', luck: 10, min: 900, secs: 90, color: '#4fb6ff' },
 ]
 export const AUTO_PRICE = 75000 // permanent auto-throw
@@ -436,24 +454,77 @@ export const TRAILS = [
   { id: 'bubble', name: 'Bubble Trail', price: 600000, luck: 1.3, colors: ['#ffe8fb', '#ff7ad9'] },
   { id: 'thunder', name: 'Storm Trail', price: 8000000, luck: 1.4, colors: ['#ffffff', '#b37bff'] },
   { id: 'prism', name: 'Prism Trail', price: 90000000, luck: 1.55, colors: ['#ffffff', 'rainbow'] },
-]
-// Lucky wheel: one free spin every `freeEvery` s (stored up to `cap`), extra spins cost cash.
+].map((t, i) => ({ ...t, price: CAL.trail?.[i] ?? t.price })) // prices fitted by tools/econ-sim.mjs
+// Lucky wheel: one free spin every `freeEvery` s (stored up to `cap`), extra spins cost cash
+// (the reference charges premium currency; here it is a fair, slightly high cash price).
+// chance = % (they add up to 100). Segments go clockwise from the top in this order.
 export const WHEEL = {
   freeEvery: 900,
   cap: 3,
-  price: { min: 1500, secs: 120 },
+  price: { min: 20000, secs: 240 }, // max(min, income per second * secs)
   seconds: 4.6,
   prizes: [
-    { id: 'cash', label: 'CASH', color: '#4fd16a', weight: 30 },
-    { id: 'luck', label: 'x2 LUCK', color: '#3fbf6a', weight: 22 },
-    { id: 'power', label: 'POWER', color: '#ff9a2e', weight: 18 },
-    { id: 'super', label: 'SUPER', color: '#c26cff', weight: 10 },
-    { id: 'bigcash', label: 'JACKPOT', color: '#ffd23f', weight: 6 },
-    { id: 'egg', label: 'FREE EGG', color: '#4fb6ff', weight: 8 },
-    { id: 'luck3', label: 'x3 LUCK', color: '#ff4f8f', weight: 6 },
+    { id: 'phantom', icon: '🦖', name: '??? (Shade Rex)', won: 'SHADE REX', sub: 'A wheel-only EXOTIC dino!', color: '#7a3cff', chance: 4 },
+    { id: 'cash', icon: '💵', name: 'Cash: 15 min of income', won: 'CASH', minutes: 15, minCash: 1500, color: '#3fbf3a', chance: 16 },
+    { id: 'training', icon: '🏋️', name: '2x Training for 10 min', won: '2X TRAINING', sub: '2x training for 10 min!', mult: 2, minutes: 10, color: '#2f8fff', chance: 17 },
+    { id: 'luck100', icon: '🍀', name: '100x Luck on your next throw', won: '100X LUCK', sub: '100x luck on your next throw!', color: '#ffc21f', chance: 9 },
+    { id: 'luck', icon: '🧲', name: '+50% Luck for 5 min', won: '+50% LUCK', sub: '+50% LUCK for 5 min!', mult: 1.5, minutes: 5, color: '#2fbf5a', chance: 17 },
+    { id: 'strength', icon: '💪', name: '+25% Strength', won: '+25% STRENGTH', pct: 25, color: '#ff8a1f', chance: 16 },
+    { id: 'range', icon: '🏹', name: '+50% Throw Range for 5 min', won: '+50% RANGE', sub: '+50% throw range for 5 min!', mult: 1.5, minutes: 5, color: '#ff3f4f', chance: 17 },
+    { id: 'server', icon: '🌍', name: '2x Luck for the whole server for 15 min', won: 'SERVER LUCK', sub: '2x luck for everyone for 15 min!', mult: 2, minutes: 15, color: '#1f9fe0', chance: 4 },
   ],
 }
+// Wheel-only dinos: never rolled from a zone pool. zone = where its income multiplier comes from.
+export const EXCLUSIVE_DINOS = [
+  { id: 'shade-rex', zone: 'mud', name: 'Shade Rex', species: 'rex', odds: 50000, c: ['#2a1f4a', '#a98bff', '#ff5ad1'], hat: 'horns', glow: '#a77bff', size: 1.25 },
+]
+// Daily login rewards: a 7-day streak (miss a day and it starts over; after day 7 it loops).
+export const DAILY = [
+  { day: 1, icon: '💵', name: 'CASH', sub: '10 min of income', kind: 'cash', minutes: 10, minCash: 500 },
+  { day: 2, icon: '💪', name: 'STRENGTH', sub: '+5% power', kind: 'strength', pct: 5 },
+  { day: 3, icon: '⭐', name: 'SUPER THROW', sub: '+10 meter', kind: 'super', n: 10 },
+  { day: 4, icon: '🧲', name: '+50% LUCK', sub: 'for 15 min', kind: 'luck', mult: 1.5, minutes: 15 },
+  { day: 5, icon: '💰', name: 'BIG CASH', sub: '30 min of income', kind: 'cash', minutes: 30, minCash: 2500 },
+  { day: 6, icon: '🍀', name: '100X LUCK', sub: 'next throw', kind: 'luck100' },
+  { day: 7, icon: '🦖', name: 'EXOTIC!', sub: 'a guaranteed EXOTIC dino!', kind: 'exotic' },
+]
+export const NEXT_THROW_LUCK = 100 // the "100x luck on your next throw" prize
 export const BEGINNER = { minutes: 15, luck: 2 }
 export const GIFT = { every: 300, potionMinutes: 3, potionLuck: 2 } // s between free gifts
 export const CHEST = { every: 7200, min: 5000, secs: 900 } // early open = max(min, income * secs)
 export const SAVE_KEY = 'dino-harpoon.save.v1'
+
+// --- Your plot: placing dinos, the bench press ------------------------------------------
+// Dinos you own sit in your backpack (hotbar) until you carry one into your plot and set
+// it down on a free spot. Only placed dinos earn. After the tutorial, a new pull drops
+// straight onto a free spot if there is one.
+export const PLACE = {
+  reach: 2.4, // m from a placed dino to pick it up
+  spotRadius: 1.5, // m: walking into the glowing spot sets the carried dino down
+  starterCash: 200, // gift after placing your first dino
+}
+// The bench in the corner of your plot. Its "weights" are dinos: unlock the bench on the
+// gold plate, then upgrade the weights there. Every rep gives XP (x the weight); a full
+// bar is a level, and every level is +THROW power. Reps are automatic. Prices are cash only.
+export const BENCH = {
+  weights: [
+    { name: 'Mud Runner', dino: 'mud-runner', price: 5, xp: 1 },
+    { name: 'Pebble Stego', dino: 'pebble-stego', price: 60, xp: 2 },
+    { name: 'Puddle Trike', dino: 'puddle-trike', price: 900, xp: 4 },
+    { name: 'Lanky Lou', dino: 'lanky-lou', price: 12000, xp: 8 },
+    { name: 'Clay Knocker', dino: 'clay-knocker', price: 150000, xp: 16 },
+    { name: 'Honker', dino: 'honker', price: 2000000, xp: 32 },
+    { name: 'Boss Chomper', dino: 'boss-chomper', price: 30000000, xp: 64 },
+  ],
+  xpBase: 5, // XP for level 1 -> 2; each level needs x xpGrowth more (5, 7, 8, 11, 14, ...)
+  xpGrowth: 1.3,
+  powerPerLevel: 5, // throw power for every level
+  repTime: 0.42, // s for one press (down + up)
+  autoRate: 1.2, // reps per second: lying on the bench lifts by itself; taps add extra reps
+  fastPrice: 25000, // FAST LIFT upgrade (cash, permanent): auto reps x fastMult
+  fastMult: 2,
+  x2Every: [9, 15], // s between x2 bubbles
+  x2Life: 3.2, // s a bubble stays up
+  x2Seconds: 10, // s of x2 training after tapping one
+  shouts: ['NICE!', 'COME ON!', 'TOO EASY!', 'BEAST!', 'ONE MORE!', 'FEEL THE BURN!', 'LIGHT WEIGHT!'],
+}

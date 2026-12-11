@@ -1,3 +1,4 @@
+import { Quaternion as _Q } from 'three'
 import { inputState } from './input.js'
 import { player } from './player.js'
 import { segmentClear } from './physics.js'
@@ -30,6 +31,29 @@ let rush = 0 // eased 0..1 sprint factor
 let clearance = 1 // 0..1 of the boom the walls allow, eased back out
 
 export const getYaw = () => state.yaw
+
+// Cinematic: while set, fn(camera, dt) places the camera (throw, flight, reveal).
+// When it ends, the chase cam takes over with a short blend from where the shot left off.
+let cineFn = null
+let blend = 0
+let blendTime = 0.6
+const blendPos = { x: 0, y: 0, z: 0 }
+const blendQuat = new _Q()
+const chaseQuat = new _Q()
+export function setCinematic(fn) {
+  cineFn = fn
+}
+export function endCinematic(camera, seconds = 0.7) {
+  cineFn = null
+  blend = 1
+  blendTime = seconds
+  blendPos.x = camera.position.x
+  blendPos.y = camera.position.y
+  blendPos.z = camera.position.z
+  blendQuat.copy(camera.quaternion)
+}
+export const inCinematic = () => !!cineFn
+const ease = (t) => t * t * (3 - 2 * t)
 export const getPitch = () => state.pitch
 
 // Snaps the orbit to sit directly behind the player.
@@ -56,6 +80,27 @@ onModeChanged((mode) => {
 })
 
 export function update(camera, dt) {
+  if (cineFn) {
+    inputState.look.dx = inputState.look.dy = 0
+    inputState.zoom = 0
+    const p = player.renderPosition
+    followed.x = lastPlayerPos.x = p.x
+    followed.y = lastPlayerPos.y = p.y
+    followed.z = lastPlayerPos.z = p.z
+    cineFn(camera, dt)
+    return
+  }
+  chase(camera, dt)
+  if (blend > 0) {
+    blend = Math.max(0, blend - dt / blendTime)
+    const k = ease(blend)
+    chaseQuat.copy(camera.quaternion)
+    camera.position.set(camera.position.x + (blendPos.x - camera.position.x) * k, camera.position.y + (blendPos.y - camera.position.y) * k, camera.position.z + (blendPos.z - camera.position.z) * k)
+    camera.quaternion.slerpQuaternions(chaseQuat, blendQuat, k)
+  }
+}
+
+function chase(camera, dt) {
   state.yaw -= inputState.look.dx * CAMERA.lookSensitivity * sensitivity
   state.pitch += inputState.look.dy * CAMERA.lookSensitivity * sensitivity
   inputState.look.dx = 0

@@ -20,12 +20,16 @@ const held = new Set()
 const keyActions = new Map() // code -> fn, for one-shot keys (mode toggle, day/night...)
 let orbiting = false // right-drag fallback where pointer lock is refused
 let canvas = null
+let lockAllowed = () => true // the throw/reveal turn pointer lock off (the cursor is needed)
+export function setLockGate(fn) {
+  lockAllowed = fn
+}
 const touch = { x: 0, z: 0, sprint: false }
 
 export const isLocked = () => !!canvas && document.pointerLockElement === canvas
 // Pointer lock can reject (sandboxed frame, post-Escape cooldown); that is not a fault.
 export function requestLock() {
-  if (!canvas || isLocked()) return
+  if (!canvas || isLocked() || !lockAllowed()) return
   const r = canvas.requestPointerLock?.()
   if (r instanceof Promise) r.catch(() => {})
 }
@@ -89,7 +93,7 @@ export function install(showMenu, canvasEl) {
       // cursor), also mid-race, where the click is a boost tap too. Until the lock lands (or where
       // it is refused) the drag turns the camera instead.
       requestLock()
-      if (!isLocked()) orbiting = true
+      if (!isLocked() && lockAllowed()) orbiting = true
     }
   })
   window.addEventListener('pointerup', (e) => {

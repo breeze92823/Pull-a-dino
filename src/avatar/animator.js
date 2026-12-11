@@ -44,6 +44,14 @@ class PlayerAnimator {
     this.idleTime = 0
     this.airTime = 0
     this.bank = 0
+    // Upper-body overlay (throw poses): fn(poseBuffer) writes a pose blended over the locomotion.
+    this.overlayFn = null
+    this.overlay = new PoseBuffer()
+    this.overlayWeight = 0
+  }
+
+  setOverlay(fn) {
+    this.overlayFn = fn
   }
 
   dispose() {
@@ -59,6 +67,17 @@ class PlayerAnimator {
     this.resolveState(dt, input)
     this.writePose(dt, input)
     this.blend(dt)
+    const want = this.overlayFn ? 1 : 0
+    this.overlayWeight += (want - this.overlayWeight) * (1 - Math.exp(-14 * dt))
+    if (this.overlayFn) {
+      this.overlay.reset()
+      this.overlayFn(this.overlay)
+    }
+    if (this.overlayWeight > 0.002) {
+      const bob = this.output.bobY
+      this.output.lerpBetween(this.output, this.overlay, this.overlayWeight)
+      this.output.bobY = bob
+    }
     this.rig.applyPose(this.output)
     this.applyVisual(dt, input)
   }

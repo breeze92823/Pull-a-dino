@@ -444,7 +444,7 @@ function geometryFor(def) {
 
 // Scale of a dino in the world: rarer = a little bigger.
 export function dinoScale(def) {
-  const tier = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'exotic', 'secret'].indexOf(rarityOf(def.odds).id)
+  const tier = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'exotic', 'secret'].indexOf(rarityOf(def).id)
   return (def.size ?? 1) * (0.85 + tier * 0.05)
 }
 

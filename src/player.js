@@ -17,7 +17,9 @@ export const player = {
   grounded: true,
   facing: SPAWN_FACING, // yaw the character model faces, radians
   dims: { ...PLAYER_DIMS },
+  frozen: false, // true during the throw and the reveal: no walking, no jumping
 }
+const STILL = { x: 0, z: 0 }
 
 const HALF = PLAYER_DIMS.height / 2 // capsule centre above the feet
 const prev = { x: 0, y: 0, z: 0 }
@@ -95,7 +97,7 @@ function step(dt) {
   const fwdZ = -Math.cos(yaw)
   const rightX = Math.cos(yaw)
   const rightZ = -Math.sin(yaw)
-  const mv = inputState.move
+  const mv = player.frozen ? STILL : inputState.move
   const len = Math.hypot(mv.x, mv.z)
   const scale = len > 1 ? 1 / len : 1
   const wishX = (fwdX * mv.z + rightX * mv.x) * scale
@@ -106,6 +108,7 @@ function step(dt) {
   approach2D(player.velocity, wishX * speed, wishZ * speed, rate * dt)
 
   // Jump: buffered a little before landing, and allowed a little after leaving a ledge.
+  if (inputState.jump && player.frozen) inputState.jump = false
   if (inputState.jump) {
     jumpQueued = PHYSICS.jumpBuffer
     inputState.jump = false

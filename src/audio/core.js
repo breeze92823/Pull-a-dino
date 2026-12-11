@@ -21,13 +21,17 @@ export const A = {
   verb: null, // reverb send input
   world: null,
   amb: null,
-  engine: null,
+  music: null, // music bus (its own level + duck, see setMusicLevel / duckMusic)
+  musicIn: null,
   noise: {}, // white / pink / brown mono buffers, pinkStereo for beds
   voices: 0, // one-shot voices sounding now (see voice())
 }
 
 const startHooks = []
 let ducked = false // menu window open: see setDucked
+let musicLevel = 1
+let musicDucked = false
+let sfxLevel = 1
 // fn(ctx) runs once the context exists (immediately if it already does).
 export function onStart(fn) {
   if (A.master) fn(A.ctx)
@@ -173,11 +177,12 @@ function buildGraph() {
     g.connect(to)
     return g
   }
-  A.ui = bus(AUDIO.buses.ui)
-  A.sfx = bus(AUDIO.buses.sfx)
-  A.world = bus(ducked ? AUDIO.duck : 1)
+  A.ui = bus(AUDIO.buses.ui * sfxLevel)
+  A.sfx = bus(AUDIO.buses.sfx * sfxLevel)
+  A.world = bus((ducked ? AUDIO.duck : 1) * sfxLevel)
   A.amb = bus(AUDIO.buses.amb, A.world)
-  A.engine = bus(AUDIO.buses.engine, A.world)
+  A.musicIn = bus(musicLevel)
+  A.music = bus(AUDIO.buses.music, A.musicIn)
   const conv = ctx.createConvolver()
   conv.buffer = makeImpulse(ctx)
   A.verb = ctx.createGain()
@@ -224,11 +229,32 @@ export const ready = () => !!A.master && A.ctx.state === 'running'
 // thread before their envelope begins even if the main thread stalls right after.
 export const now = () => A.ctx.currentTime + AUDIO.lead
 
-// Menu window open: the world (ambience + engine) steps back.
+// Music volume (settings) and the reveal duck.
+function applyMusic() {
+  if (A.musicIn) A.musicIn.gain.setTargetAtTime(musicLevel * (musicDucked ? AUDIO.musicDuck : 1), A.ctx.currentTime, 0.25)
+}
+export function setMusicLevel(v) {
+  musicLevel = v
+  applyMusic()
+}
+export function duckMusic(on) {
+  musicDucked = on
+  applyMusic()
+}
+export function setSfxLevel(v) {
+  sfxLevel = v
+  if (A.sfx) {
+    A.sfx.gain.setTargetAtTime(AUDIO.buses.sfx * v, A.ctx.currentTime, 0.05)
+    A.ui.gain.setTargetAtTime(AUDIO.buses.ui * v, A.ctx.currentTime, 0.05)
+    A.world.gain.setTargetAtTime((ducked ? AUDIO.duck : 1) * v, A.ctx.currentTime, 0.05)
+  }
+}
+
+// Menu window open: the world (ambience) steps back.
 export function setDucked(on) {
   if (on === ducked) return
   ducked = on
-  if (A.world) A.world.gain.setTargetAtTime(on ? AUDIO.duck : 1, A.ctx.currentTime, 0.12)
+  if (A.world) A.world.gain.setTargetAtTime((on ? AUDIO.duck : 1) * sfxLevel, A.ctx.currentTime, 0.12)
 }
 
 // One-shot voice budget: a burst of rewards on a weak phone skips the extras
