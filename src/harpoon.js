@@ -112,6 +112,35 @@ const TIPS = {
     }
     part(g, new SphereGeometry(0.1, 8, 6), mat('#e8d8ff', 0.8), 0, 0, 1.5)
   },
+  // A round spiral drill bit.
+  drill(g, m) {
+    part(g, new ConeGeometry(0.22, 1.0, 8), m, 0, 0, 1.95, HALF)
+    for (let i = 0; i < 3; i++) {
+      const r = 0.19 - i * 0.055
+      const o = part(g, new TorusGeometry(r, 0.03, 4, 10), m, 0, 0, 1.6 + i * 0.27)
+      o.rotation.set(0.25, 0.25 * (i % 2 ? 1 : -1), 0)
+    }
+  },
+  // A spear point with a half-moon axe blade on one side.
+  axe(g, m) {
+    spike(g, 0.15, 0.7, m, 0, 0, 1.85, 0.45)
+    part(g, new BoxGeometry(0.08, 0.06, 0.12), m, 0.1, 0, 1.55)
+    const b = part(g, new CylinderGeometry(0.32, 0.32, 0.05, 10, 1, false, 0, Math.PI), m, 0.16, 0, 1.55, 0, 0, HALF)
+    b.rotation.set(HALF, 0, -HALF)
+  },
+  // A curved scythe blade sweeping back from the top.
+  scythe(g, m) {
+    spike(g, 0.1, 0.45, m, 0, 0, 1.68, 0.45)
+    for (let i = 0; i < 6; i++) {
+      const a = i * 0.32
+      part(g, new BoxGeometry(0.17 - i * 0.015, 0.04, 0.22), m, 0.05 + Math.sin(a) * 0.45, 0, 1.5 + Math.cos(a) * 0.3, 0, a + HALF * 0.4)
+    }
+  },
+  // A broad flat arrowhead with swept-back barbs.
+  arrow(g, m) {
+    spike(g, 0.32, 0.8, m, 0, 0, 1.9, 0.18)
+    for (const s of [-1, 1]) part(g, new BoxGeometry(0.06, 0.04, 0.38), m, s * 0.22, 0, 1.45, 0, s * 0.55)
+  },
 }
 // Decorations just below the head.
 const DECOS = {
@@ -152,6 +181,30 @@ const DECOS = {
         f.rotation.y = s * (0.5 + i * 0.12)
       }
     }
+  },
+  horns(g, m) {
+    for (const s of [-1, 1]) {
+      const h = part(g, new ConeGeometry(0.07, 0.45, 5), m, s * 0.2, 0.05, 1.15)
+      h.rotation.set(-HALF * 1.3, 0, s * 0.9)
+      const t = part(g, new ConeGeometry(0.045, 0.25, 5), m, s * 0.36, 0.05, 0.98)
+      t.rotation.set(-HALF * 1.7, 0, s * 0.4)
+    }
+  },
+  halo(g, m) {
+    part(g, new TorusGeometry(0.26, 0.03, 6, 20), m, 0, 0.36, 1.2, HALF)
+  },
+  flame(g, m) {
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2
+      spike(g, 0.07, 0.4 + (i % 2) * 0.15, m, Math.cos(a) * 0.1, Math.sin(a) * 0.1, 1.05, 1, true)
+    }
+  },
+  orbs(g, m) {
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2
+      part(g, new SphereGeometry(0.075, 8, 6), m, Math.cos(a) * 0.26, Math.sin(a) * 0.26, 1.25)
+    }
+    part(g, new TorusGeometry(0.26, 0.012, 4, 20), m, 0, 0, 1.25)
   },
 }
 

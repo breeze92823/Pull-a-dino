@@ -55,6 +55,9 @@ body.cine .touch-root { display: none !important; }
   transition: opacity 0.25s, transform 0.3s;
 }
 .hud-left { left: calc(env(safe-area-inset-left) + 1.2vw); }
+/* Left buttons as a 2x2 grid (mirrors the right side) so the column never runs into the stats. */
+.hud-left { display: grid; grid-template-columns: auto auto; justify-items: center; align-items: start; column-gap: calc(var(--u) * 1.2); }
+.hud-left .hud-chest { align-self: center; }
 .hud-right { right: calc(env(safe-area-inset-right) + 1.2vw); top: max(24dvh, calc(env(safe-area-inset-top) + 110px)); }
 /* Four buttons: wrap into a second column (to the left) before reaching the boost chips. */
 .hud-right { flex-wrap: wrap-reverse; align-content: flex-start; max-height: calc(100dvh - max(24dvh, calc(env(safe-area-inset-top) + 110px)) - 30dvh); column-gap: calc(var(--u) * 1.2); }
@@ -176,7 +179,7 @@ body.cine .touch-root { display: none !important; }
 @keyframes hud-glow { to { box-shadow: 0 0 22px 6px rgba(255, 210, 60, 0.85); } }
 .hud-luckchip {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 1.2dvh + max(44px, calc(var(--u) * 7.5)));
+  top: calc(env(safe-area-inset-top) + 1.2dvh + max(50px, calc(var(--u) * 7.5)));
   right: calc(env(safe-area-inset-right) + 1.4vw);
   padding: 0.2em 0.8em;
   border-radius: 1em;
@@ -237,14 +240,16 @@ body.cine .touch-root { display: none !important; }
 .hud-hint.on { opacity: 1; }
 .hud-tut {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 1.6dvh);
+  /* Leave room for the STEP tag that sits above the banner. */
+  top: calc(env(safe-area-inset-top) + 1.2dvh + 1.3em);
   left: 50%;
-  transform: translate(-50%, -150%);
+  transform: translate(-50%, -200%);
   display: flex;
   align-items: center;
   gap: 0.6em;
   padding: 0.5em 0.8em 0.5em 0.6em;
-  max-width: min(760px, 66vw);
+  /* Centred, so keep clear of the Super Throw panel (~28u wide) on both sides. */
+  max-width: min(760px, 66vw, calc(100vw - 2 * (max(190px, var(--u) * 28) + 1vw + 14px)));
   border-radius: 1.2em;
   background: linear-gradient(#7dee5a, #3fbf3a);
   border: 4px solid #1b6a1a;
@@ -522,8 +527,9 @@ body.cine .touch-root { display: none !important; }
   .offer.big { grid-row: auto; }
   .offer .sub { display: none; }
   .prompt { bottom: 13dvh; }
-  .hud-tut { max-width: 92vw; top: calc(env(safe-area-inset-top) + 9dvh); }
-  .hud-left { top: max(14dvh, calc(env(safe-area-inset-top) + 70px)); }
+  /* Banner sits below the Super Throw + luck chip; the left buttons start below the banner. */
+  .hud-tut { max-width: 92vw; top: calc(env(safe-area-inset-top) + 1.2dvh + max(50px, var(--u) * 7.5) + 34px + 1.3em); }
+  .hud-left { top: max(28dvh, calc(env(safe-area-inset-top) + 215px)); }
 }
 @media (max-height: 460px) {
   .hud-chest { display: none; }
@@ -625,11 +631,18 @@ body.touch-ui .hud-br { bottom: calc(env(safe-area-inset-bottom) + 190px); }
   transition: transform 0.15s;
 }
 .hud-hotbar .slot.on { border-color: #7dff6a !important; transform: translateY(-14%); box-shadow: 0 0 14px #7dff6a, 0 0 0 2px var(--rc, #fff) inset; }
+.hud-hotbar .slot.new { animation: slotNew 0.9s ease-in-out infinite; }
+.hud-hotbar .slot.new::after { content: 'NEW'; position: absolute; top: 22%; right: 4%; z-index: 2; font-size: 0.85em; color: #fff; background: #ff3b6b; border-radius: 0.4em; padding: 0 0.3em; }
+@keyframes slotNew { 50% { transform: translateY(-8%); box-shadow: 0 0 16px #ffe14a, 0 0 0 2px var(--rc, #fff) inset; } }
 .hud-hotbar .slot img { position: absolute; inset: 14% 4% 0 4%; width: 92%; pointer-events: none; }
 .hud-hotbar .slot em { position: absolute; top: 3%; left: 0; right: 0; font-style: normal; color: #b6ff9a; text-align: center; z-index: 1; }
 .hud-hotbar .slot small { position: absolute; left: 6%; bottom: 3%; font-size: 1em; z-index: 1; }
 .hud-hotbar .slot span { position: absolute; right: 6%; bottom: 3%; z-index: 1; color: #ffd23f; }
 body.touch-ui .hud-hotbar { bottom: calc(env(safe-area-inset-bottom) + 12px); max-width: 46vw; }
+/* Portrait: the stats + joystick fill the bottom-left corner, so the hotbar sits above them. */
+@media (max-aspect-ratio: 1/1) {
+  .hud-hotbar, body.touch-ui .hud-hotbar { bottom: calc(env(safe-area-inset-bottom) + 150px); max-width: 72vw; }
+}
 .hud[data-mode]:not([data-mode='explore']) .hud-hotbar,
 .hud[data-mode]:not([data-mode='explore']) .hud-act { display: none !important; }
 
@@ -790,4 +803,181 @@ body.touch-ui .hud-hotbar { bottom: calc(env(safe-area-inset-bottom) + 12px); ma
   .hud-lift .bottom { width: 52vw; left: calc(50% + 7vw); gap: 6px; }
   .hud-lift .title { top: calc(env(safe-area-inset-top) + 20dvh); font-size: 20px; }
   .hud-lift .levelup { top: 26dvh; }
+}
+
+/* =====================================================================================
+   Phone portrait: a compact HUD that hugs the edges and leaves the middle of the screen
+   to the game. Everything sits below Boxity's toolbar (--rsv-bar) and beside or below
+   its chat feed (--rsv-chat / --rsv-chat-w), both set by hud.js from onReservedAreas.
+   Tap targets stay >= 44px; only the art and text shrink.
+   ===================================================================================== */
+@media (max-aspect-ratio: 1/1) and (max-width: 600px) {
+  .hud {
+    --top: calc(env(safe-area-inset-top) + var(--rsv-bar, 48px) + 4px);
+    --below-chat: calc(env(safe-area-inset-top) + var(--rsv-chat, 188px) + 6px);
+    --edge-l: calc(env(safe-area-inset-left) + 6px);
+    --edge-r: calc(env(safe-area-inset-right) + 6px);
+  }
+
+  /* Super throw: star + count + thin bar, right of the chat feed. */
+  .hud-super {
+    top: var(--top);
+    right: var(--edge-r);
+    gap: 0.3em;
+    padding: 0.25em 0.6em 0.3em 0.35em;
+    border-width: 2px;
+    border-radius: 1em;
+    font-size: 10px;
+  }
+  .hud-super i { font-size: 1.6em; }
+  .hud-super b { font-size: 0; }
+  .hud-super b::before { content: 'SUPER'; font-size: 10px; }
+  .hud-super span { margin-left: 0.4em; }
+  .hud-super .bar { width: 56px; height: 0.6em; margin-top: 0.15em; }
+  .hud-luckchip {
+    top: calc(var(--top) + 36px);
+    right: var(--edge-r);
+    padding: 0.15em 0.6em;
+    font-size: 10px;
+    border-width: 2px;
+  }
+
+  /* Side buttons: small icons in narrow columns on the screen edges. */
+  .hud-big { width: 46px; min-width: 46px; min-height: 44px; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.25)); }
+  .hud-big i { font-size: 24px; }
+  .hud-big b { font-size: 10px; margin-top: -0.1em; }
+  .hud-pill { font-size: 9px; border-width: 1.5px; padding: 0.05em 0.5em; }
+  .hud-badge:not(:empty) { font-size: 9px; border-width: 1.5px; top: -4px; right: -2px; }
+  .hud-chest { margin-top: 0; min-width: 46px; min-height: 44px; }
+  .hud-chest i { font-size: 22px; }
+  .hud-chest .hud-timer { font-size: 9px; border-width: 1.5px; padding: 0.05em 0.45em; }
+  .hud-right {
+    top: calc(var(--top) + 64px);
+    right: var(--edge-r);
+    gap: 4px;
+    flex-wrap: nowrap;
+    max-height: none;
+  }
+  .hud-left {
+    top: calc(var(--below-chat) + 58px);
+    left: var(--edge-l);
+    column-gap: 4px;
+    row-gap: 4px;
+  }
+
+  /* Stats: small, bottom left (or between the joystick and the thumb buttons on touch). */
+  .hud-stats { left: var(--edge-l); bottom: calc(env(safe-area-inset-bottom) + 8px); gap: 0; }
+  .hud-stat { gap: 3px; }
+  .hud-stat i { font-size: 16px; }
+  .hud-stat b { font-size: 17px; }
+  .hud-inc { font-size: 12px; }
+  body.touch-ui .hud-stats { left: 50%; transform: translateX(-62%); align-items: flex-start; }
+  body.touch-ui .hud-inc { left: 0; top: -1.3em; }
+
+  /* Boost chips + auto/settings: above the thumb buttons. */
+  .hud-br { right: var(--edge-r); gap: 4px; }
+  body.touch-ui .hud-br { bottom: calc(env(safe-area-inset-bottom) + 160px); }
+  .hud-chips { gap: 3px; }
+  .chip { font-size: 10px; padding: 0.15em 0.6em; border-width: 1.5px; }
+  .hud-tools { gap: 4px; }
+  .hud-round { width: 44px; height: 44px; border-width: 2px !important; font-size: 18px !important; }
+
+  /* Tutorial + hint: one slim banner under the chat feed. */
+  .hud-tut {
+    top: var(--below-chat);
+    left: var(--edge-l);
+    max-width: none;
+    /* Leaves the right button column (46px + gaps) clear. */
+    width: calc(100vw - 64px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    box-sizing: border-box;
+    gap: 0.5em;
+    padding: 0.3em 0.4em 0.3em 0.5em;
+    border-width: 3px;
+    border-radius: 0.9em;
+    font-size: 10px;
+    transform: none;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s;
+  }
+  .hud-tut.on { transform: none; opacity: 1; pointer-events: auto; }
+  .hud-tut .tag { top: -1.2em; left: 3.2em; font-size: 9px; border-width: 1.5px; }
+  .hud-tut i { font-size: 2em; }
+  .hud-tut .txt { flex: 1; min-width: 0; }
+  .hud-tut b { font-size: 1.35em; }
+  .hud-tut span { font-size: 1em; line-height: 1.15; }
+  .hud-tut .skip { min-height: 36px; padding: 0.3em 0.7em; font-size: 10px; }
+  .hud-hint {
+    top: var(--below-chat);
+    left: var(--edge-l);
+    transform: none;
+    font-size: 14px;
+    white-space: normal;
+    text-align: center;
+    width: calc(100vw - 64px);
+  }
+
+  /* Aim: slim meter on the right, a short offer column on the left, small prompt. */
+  .leave {
+    top: var(--below-chat);
+    left: var(--edge-l);
+    min-height: 40px;
+    padding: 0.3em 0.8em !important;
+    border-width: 2px !important;
+    font-size: 12px !important;
+  }
+  .meter { right: 7vw; top: calc(var(--below-chat) + 10px); height: 34dvh; width: 26px; font-size: 12px; }
+  .offers {
+    left: var(--edge-l);
+    top: calc(var(--below-chat) + 50px);
+    max-width: 36vw;
+    gap: 4px;
+    font-size: 10px;
+  }
+  .offer { padding: 0.35em 0.5em !important; border-width: 2px !important; min-height: 36px; justify-content: center; }
+  .offer b { font-size: 1.2em; }
+  .offer.big { font-size: 1.1em; }
+  .prompt { bottom: calc(env(safe-area-inset-bottom) + 64px); white-space: normal; text-align: center; width: 86vw; }
+  .prompt b { font-size: 20px; }
+  .prompt span { font-size: 10px; }
+  .hud[data-mode='aim'] .hud-br { opacity: 0; pointer-events: none; }
+  .hud[data-mode='aim'] .hud-br * { pointer-events: none; }
+  .hud-rating { font-size: 28px; }
+  .hud-powerpop { left: 50%; top: calc(var(--below-chat) - 4px); font-size: 16px; }
+
+  /* Flight: smaller readout under the toolbar, thin ladder on the left. */
+  .hud-flight { top: var(--top); }
+  .hud-flight .luck b { font-size: 30px; }
+  .hud-flight .luck span { font-size: 12px; }
+  .hud-flight .zone { font-size: 18px; }
+  .hud-flight .dist { font-size: 13px; }
+  .hud-ladder { left: var(--edge-l); top: calc(var(--below-chat) + 10px); gap: 10px; font-size: 9px; }
+  .hud-ladder .track { left: calc(13px - 0.3em); }
+  .rung i { width: 26px; height: 26px; border-width: 2px; border-radius: 0.4em; }
+  .rung.cur { transform: scale(1.2); }
+
+  .hud-zonebanner { font-size: 24px; top: 38dvh; }
+  .hud-toasts { top: calc(var(--below-chat) + 60px); max-width: 92vw; }
+  .toast { font-size: 12px; white-space: normal; text-align: center; }
+  .hud-pop { font-size: 20px; }
+  .hud-pop.shout { font-size: 24px; }
+  .hud-pop.small { font-size: 14px; }
+  .hud-act { font-size: 12px; top: 58%; }
+
+  /* Hotbar: slightly smaller slots, above the joystick. */
+  .hud-hotbar, body.touch-ui .hud-hotbar { bottom: calc(env(safe-area-inset-bottom) + 140px); max-width: 76vw; gap: 4px; padding: 0.2em; }
+  .hud-hotbar .slot { width: 44px; border-width: 2px !important; font-size: 8px; }
+
+  /* Bench press. */
+  .hud-lift .title { top: var(--below-chat); font-size: 18px; }
+  .hud-lift .levelup { top: calc(var(--below-chat) + 40px); }
+  .hud-lift .levelup b { font-size: 26px; }
+  .hud-lift .levelup span { font-size: 16px; }
+  /* Above the stats, which sit bottom centre. */
+  .hud-lift .bottom { width: 88vw; gap: 6px; font-size: 11px; bottom: calc(env(safe-area-inset-bottom) + 52px); }
+  body.touch-ui .hud-lift .bottom { bottom: calc(env(safe-area-inset-bottom) + 52px); }
+  .hud-lift .btns button { min-height: 44px; padding: 0.2em 1.2em; border-width: 2px !important; }
+  .hud-lift .lvl { height: 26px; border-width: 2px; }
+  .hud-lift .lvl b, .hud-lift .lvl span { font-size: 1.3em; }
+  .hud-lift .x2 { width: 72px; font-size: 15px; border-width: 3px !important; }
 }

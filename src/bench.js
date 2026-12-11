@@ -474,6 +474,13 @@ export function createBench({ scene, world, fx, hud, camera, playerGroup, getAni
   on('lift', refreshUi)
 
   return {
+    // Your plot moved (world.setMyPlot already updated spot / plate in place): follow it.
+    relocate() {
+      root.position.set(spot.x, 0, spot.z)
+      barRest.set(spot.x, 1.75, spot.z - 1.38)
+      barbell.position.copy(barRest)
+      sign.position.set(plate.x, 0, plate.z)
+    },
     bodyPose,
     get active() {
       return active

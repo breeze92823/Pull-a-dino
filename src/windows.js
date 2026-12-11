@@ -1,10 +1,11 @@
 // Menu windows: one modal shell, one builder per window. Every price is cash.
 import './windows.css'
-import { AUTO_PRICE, CHEST, DAILY, DEFAULT_GRAPHICS, DINOS, GIFT, HARPOONS, NEXT_THROW_LUCK, PENS, THROW, TRAILS, WHEEL, ZONES } from './config.js'
-import { S, addBoost, addMoney, addNextLuck, claimDaily, dailyStatus, dinoDef, secsToTomorrow, emit, income, nextHarpoon, incomeOf, money, plotDinos, priceFor, rarityOf, sellDino, sellPrice, short, slotPrice, spend } from './state.js'
+import { AD_PLACEMENTS, AUTO_PRICE, CHEST, DAILY, DEFAULT_GRAPHICS, DINOS, GIFT, HARPOONS, INDEX_ZONE_BONUS, NEXT_THROW_LUCK, PENS, THROW, TRAILS, WHEEL, ZONES } from './config.js'
+import { S, remote, addBoost, addMoney, addNextLuck, claimDaily, dailyStatus, dinoDef, secsToTomorrow, wheelSecs, emit, income, nextHarpoon, incomeOf, money, plotDinos, priceFor, rarityOf, sellDino, sellPrice, short, slotPrice, spend, zonesComplete } from './state.js'
 import { thumb } from './dinos.js'
 import { harpoonThumb } from './harpoon.js'
-import { harpoonBought, harpoonEquipped } from './net.js'
+import { harpoonBought, harpoonEquipped, serverAdSpin, serverClaimDaily, serverSpin } from './net.js'
+import { rewardedAvailable, showRewarded } from './bloxity.js'
 import { sfx, setDucked, setMusicLevel, setSfxLevel } from './audio/index.js'
 
 function el(tag, cls, parent, html) {
@@ -64,43 +65,70 @@ export function createWindows(deps) {
   }
 
   // --- Index ---
+  // Every zone is one row: a zone card on the left (name, island, distance) and its
+  // 8 dinos in a 4x2 grid of rarity-coloured cards with a progress bar underneath.
+  // Opens scrolled to the furthest zone reached. Thumbnails render lazily as rows scroll in.
   function index(zoneId = bestZone()) {
-    frame('index', 'DINO INDEX', '#4fb36a')
-    // 30 zones: one scrolling strip of zone tabs. Zones not reached yet show a lock.
-    const tabs = el('div', 'win-tabs zones', body)
-    let onTab = null
-    for (const z of ZONES) {
-      const found = DINOS[z.id].filter((d) => S.found[d.id]).length
-      const reached = zoneReached(z)
-      const t = btn(`tab ${z.id === zoneId ? 'on' : ''} ${reached ? '' : 'lock'}`, tabs, `${reached ? '' : '🔒 '}${z.name} <small>${found}/${DINOS[z.id].length}</small>`, () => index(z.id))
-      t.style.setProperty('--tc', z.color)
-      if (z.id === zoneId) onTab = t
-    }
-    if (onTab) requestAnimationFrame(() => (tabs.scrollLeft = onTab.offsetLeft - tabs.clientWidth / 2 + onTab.offsetWidth / 2))
-    const zone = ZONES.find((z) => z.id === zoneId)
-    const pool = DINOS[zoneId]
-    const have = pool.filter((d) => S.found[d.id]).length
+    frame('index', 'DINO INDEX', '#9b4dff', 'win-index')
+    const list = el('div', 'ix-list', body)
     const total = ZONES.reduce((n, z) => n + DINOS[z.id].length, 0)
     const all = ZONES.reduce((n, z) => n + DINOS[z.id].filter((d) => S.found[d.id]).length, 0)
-    const head = el('div', 'zone-head', body)
-    head.style.setProperty('--tc', zone.color)
-    el('b', '', head, `${zone.index + 1}. ${zone.title.toUpperCase()}`)
-    el('span', '', head, zoneReached(zone) ? `${Math.round(zone.from)}-${Math.round(zone.to)} m` : `🔒 Throw past ${Math.round(zone.from)} m to reach it`)
-    el('div', 'bar', head, `<i style="width:${(have / pool.length) * 100}%"></i><em>${have}/${pool.length}</em>`)
-    el('div', 'zone-foot', body, `📖 Unlocked: <b>${all}/${total}</b> • Zones reached: <b>${ZONES.filter(zoneReached).length}/${ZONES.length}</b>`)
-    const grid = el('div', 'win-grid', body)
-    for (const d of DINOS[zoneId]) {
-      const def = dinoDef(d.id)
-      const r = rarityOf(def)
-      const got = !!S.found[d.id]
-      const card = el('div', `card ${got ? '' : 'locked'}`, grid)
-      card.style.setProperty('--rc', r.color)
-      el('img', '', card).src = thumb(d.id, !got)
-      el('b', '', card, got ? def.name : '???')
-      el('span', 'odds', card, `1 in ${def.odds.toLocaleString('en-US')}`)
-      el('span', 'rar', card, r.name)
-      if (got) el('span', 'count', card, `x${S.found[d.id]}`)
+    const pct = `${Math.round(INDEX_ZONE_BONUS * 100)}%`
+    const queue = [] // [img, id, silhouette]
+    let pumping = false
+    const pump = () => {
+      if (current !== 'index') return (queue.length = 0), (pumping = false)
+      for (let i = 0; i < 4 && queue.length; i++) {
+        const [img, id, sil] = queue.shift()
+        img.src = thumb(id, sil)
+      }
+      if (queue.length) requestAnimationFrame(pump)
+      else pumping = false
     }
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue
+        io.unobserve(e.target)
+        queue.push(...e.target._thumbs)
+      }
+      if (queue.length && !pumping) (pumping = true), requestAnimationFrame(pump)
+    }, { root: list, rootMargin: '200px 0px' })
+    let focus = null
+    for (const z of ZONES) {
+      const pool = DINOS[z.id]
+      const have = pool.filter((d) => S.found[d.id]).length
+      const reached = zoneReached(z)
+      const row = el('div', `ix-zone ${reached ? '' : 'lock'} ${have === pool.length ? 'done' : ''}`, list)
+      row.style.setProperty('--zc', z.color)
+      row.style.setProperty('--f0', z.floor[0])
+      row.style.setProperty('--f1', z.floor[1])
+      row._thumbs = []
+      const side = el('div', 'ix-side', row)
+      el('div', 'ix-name', side, `${z.name}<small>${reached ? `${short(Math.round(z.from))}-${short(Math.round(z.to))} m` : `🔒 Throw ${short(Math.round(z.from))} m`}</small>`)
+      el('div', 'ix-island', side, `<i></i><b>${reached ? '' : '🔒'}</b>`)
+      el('div', 'ix-reward', side, `${have === pool.length ? '✅' : '🎁'} +${pct} <span>MONEY</span>`)
+      const grid = el('div', 'ix-grid', row)
+      grid.style.setProperty('--cols', Math.max(4, Math.ceil(pool.length / 2)))
+      for (const d of pool) {
+        const def = dinoDef(d.id)
+        const r = rarityOf(def)
+        const got = !!S.found[d.id]
+        const card = el('div', `ix-card ${got ? 'got' : ''} ${got && def.name.length > 10 ? 'long' : ''}`, grid)
+        card.style.setProperty('--rc', r.color)
+        el('b', '', card, got ? def.name : '???')
+        const img = el('img', '', card)
+        img.alt = ''
+        img.draggable = false
+        row._thumbs.push([img, d.id, !got])
+        el('span', 'odds', card, `1 in ${short(def.odds)}`)
+        if (got) el('span', 'count', card, `x${S.found[d.id]}`)
+      }
+      el('div', 'ix-bar', row, `<i style="width:${(have / pool.length) * 100}%"></i><em>${have}/${pool.length}</em>`)
+      io.observe(row)
+      if (z.id === zoneId) focus = row
+    }
+    el('div', 'ix-foot', body, `<span>📖 Unlocked: <b>${all}/${total}</b></span><span>•</span><span>Complete a zone: <b>+${pct} money</b></span><span>•</span><span>💰 Money bonus: <b class="${zonesComplete() ? 'up' : ''}">+${Math.round(INDEX_ZONE_BONUS * zonesComplete() * 100)}%</b></span>`)
+    if (focus) requestAnimationFrame(() => (list.scrollTop = focus.offsetTop - 4))
   }
 
   // --- Harpoons: every tier on one scrolling strip, bought in order (cash only) ---
@@ -279,8 +307,10 @@ export function createWindows(deps) {
     el('div', 'wheel-hub', wrap, '🦖')
     const won = el('div', 'lw-won', wrap)
     const btns = el('div', 'lw-btns', leftCol)
-    const freeBtn = btn('lw-btn free', btns, '', (b) => spin(true, b))
-    const paidBtn = btn('lw-btn paid', btns, '', (b) => spin(false, b))
+    const freeBtn = btn('lw-btn free', btns, '', (b) => spin('free', b))
+    const paidBtn = btn('lw-btn paid', btns, '', (b) => spin('paid', b))
+    // Rewarded ad: an extra spin, granted by the server only once Boxity verifies the ad was watched.
+    const adBtn = btn('lw-btn ad', btns, '📺 WATCH AD: FREE SPIN', (b) => spin('ad', b))
     const info = el('div', 'wheel-info', leftCol)
     const rightCol = el('div', 'lw-right', lay)
     el('div', 'lw-head', rightCol, 'PRIZES & CHANCES')
@@ -300,31 +330,50 @@ export function createWindows(deps) {
       freeBtn.classList.toggle('off', spinning || S.wheelFree <= 0)
       paidBtn.textContent = spinning ? 'SPINNING...' : `SPIN ${money(wheelPrice())}`
       paidBtn.classList.toggle('off', spinning)
-      info.textContent = S.wheelFree < WHEEL.cap ? `Next free spin in ${clock(S.wheelAt - S.playTime)}` : `Free spins are full (${WHEEL.cap})!`
+      adBtn.style.display = remote.wheel && rewardedAvailable() ? '' : 'none'
+      adBtn.classList.toggle('off', spinning)
+      info.textContent = S.wheelFree < WHEEL.cap ? `Next free spin in ${clock(Math.max(0, wheelSecs()))}` : `Free spins are full (${WHEEL.cap})!`
     }
     render()
     live.push(render)
-    function spin(free, b) {
+    // Connected, the server spends the free spin and picks the prize (net.js serverSpin);
+    // offline the wheel runs on this browser's clock and rolls here.
+    async function spin(mode, b) {
       if (spinning) return
-      if (free) {
-        if (S.wheelFree <= 0) return shakeEl(b)
-        if (S.wheelFree === WHEEL.cap) S.wheelAt = S.playTime + WHEEL.freeEvery
-        S.wheelFree--
-      } else if (!spend(wheelPrice())) {
+      const free = mode === 'free'
+      if (free && S.wheelFree <= 0) return shakeEl(b)
+      if (mode === 'paid' && !spend(wheelPrice())) {
         deps.toast('Not enough cash!', '#ff7a7a')
         return shakeEl(b)
       }
       won.classList.remove('on')
-      emit('boosts')
       spinning = true
-      deps.setWheelSpinning(true)
       render()
-      let r = Math.random() * WHEEL.prizes.reduce((s, p) => s + p.chance, 0)
-      let idx = 0
-      for (; idx < n - 1; idx++) {
-        r -= WHEEL.prizes[idx].chance
-        if (r < 0) break
+      let idx
+      if (mode === 'ad') {
+        const r = await showRewarded(AD_PLACEMENTS.wheelSpin)
+        idx = r.status === 'completed' && r.rewardToken ? await serverAdSpin(r.rewardToken) : -1
+        if (idx === null) idx = -1 // the reward is the server's to grant: no server, no spin
+        if (idx === -1) deps.toast('No ad right now - try again later!', '#ff7a7a')
+      } else idx = await serverSpin(!free)
+      if (idx === -1) {
+        spinning = false
+        render()
+        return shakeEl(b)
       }
+      if (idx === null) {
+        if (free) {
+          if (S.wheelFree === WHEEL.cap) S.wheelAt = S.playTime + WHEEL.freeEvery
+          S.wheelFree--
+        }
+        let r = Math.random() * WHEEL.prizes.reduce((s, p) => s + p.chance, 0)
+        for (idx = 0; idx < n - 1; idx++) {
+          r -= WHEEL.prizes[idx].chance
+          if (r < 0) break
+        }
+      }
+      emit('boosts')
+      deps.setWheelSpinning(true)
       const from = wheelAngle
       const desired = 360 - ((idx + 0.5) * seg + (Math.random() - 0.5) * seg * 0.7)
       const target = from + 360 * 6 + ((((desired - from) % 360) + 360) % 360)
@@ -472,9 +521,17 @@ export function createWindows(deps) {
       })
     }
     const won = el('div', 'lw-won dr-won', body)
-    function claimDailyReward(b) {
-      const r = claimDaily()
-      if (!r) return shakeEl(b)
+    // Connected, the server's UTC streak decides (net.js serverClaimDaily); offline, this browser's.
+    async function claimDailyReward(b) {
+      if (spinning) return
+      spinning = true // the window stays open until the server answers
+      const day = await serverClaimDaily()
+      spinning = false
+      const r = day === null ? claimDaily() : day > 0 ? DAILY[day - 1] : null
+      if (!r) {
+        if (day === 0) daily() // the server says it is already claimed: show its state
+        return shakeEl(b)
+      }
       let w = { icon: r.icon, title: r.name, sub: r.sub }
       if (r.kind === 'cash') {
         const c = incomeCash(r.minutes, r.minCash)

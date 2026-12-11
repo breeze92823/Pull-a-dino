@@ -3,12 +3,12 @@
 // installAudio() once at boot (the context starts on the first gesture). Every
 // button press anywhere gets its click here (one capture-phase listener), so
 // menus need no wiring of their own.
-import { installAudio as installCore, duckMusic, isMuted, setMusicLevel, setMuted, setSfxLevel, setDucked, toggleMuted } from './core.js'
+import { installAudio as installCore, duckMusic, isMuted, setMusicLevel, setMuted, setSfxLevel, setDucked, setVolume, toggleMuted } from './core.js'
 import * as sfx from './sfx.js'
 import { startMusic } from './music.js'
 import { setCanyon } from './ambience.js'
 
-export { sfx, duckMusic, isMuted, setMusicLevel, setMuted, setSfxLevel, setDucked, toggleMuted, setCanyon }
+export { sfx, duckMusic, isMuted, setMusicLevel, setMuted, setSfxLevel, setDucked, setVolume, toggleMuted, setCanyon }
 
 function onPress(e) {
   if (e.button > 0) return

@@ -3,13 +3,12 @@
 // head; while you carry one the free spot glows, and in the tutorial red chevrons on the
 // ground lead you to it. Walking into the glowing spot sets the dino down.
 import { AdditiveBlending, CircleGeometry, ConeGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, RingGeometry, Vector3 } from 'three'
-import { PLACE, PLOTS } from './config.js'
+import { PLACE } from './config.js'
 import { S, addMoney, dinoByUid, dinoDef, emit, freeSlot, income, incomeOf, money, on, pickUp, placeDino, plotDinos, rarityOf } from './state.js'
 import { animateDino, buildDino, roar } from './dinos.js'
 import { label } from './propkit.js'
 import { sfx } from './audio/index.js'
 
-const MINE = PLOTS.find((p) => p.mine)
 const ease = (t) => t * t * (3 - 2 * t)
 
 export function createPlot(scene, world, fx, hud) {
@@ -58,6 +57,21 @@ export function createPlot(scene, world, fx, hud) {
   }
   on('dinos', sync)
   on('shop', sync)
+  // A completed index zone raises every dino's income: redraw the cash labels.
+  on('zoneComplete', () => {
+    for (const [uid, e] of shown) {
+      const def = dinoDef(dinoByUid(uid).id)
+      const tag = nameTag(def)
+      const pop = label(`+${money(incomeOf(def))}`, 0.55, { color: '#7dff6a', outline: '#0b3a10' })
+      tag.position.copy(e.tag.position)
+      pop.visible = false
+      pop.userData.t = 1
+      scene.remove(e.tag, e.pop)
+      scene.add(tag, pop)
+      Object.assign(e, { tag, pop })
+    }
+    sync()
+  })
   sync()
   // Every payout: a "+$" pops over each dino.
   on('income', () => {
@@ -242,6 +256,13 @@ export function createPlot(scene, world, fx, hud) {
       const e = info && shown.get(uid)
       if (e) e.dropInfo = info
     },
+    // Your plot moved (the server gave you another one, world.setMyPlot): the spots already hold
+    // the new coordinates, so the placed dinos are rebuilt on them.
+    relocate() {
+      for (const e of shown.values()) scene.remove(e.group, e.tag, e.pop)
+      shown.clear()
+      sync()
+    },
     // A newly pulled dino roars when it arrives.
     greet(uid) {
       const e = shown.get(uid)
@@ -253,7 +274,7 @@ export function createPlot(scene, world, fx, hud) {
     },
     // Where to stand when you arrive at your plot (just inside the gate, facing in).
     arrival() {
-      return { x: rect.x1 - 4.5, z: MINE.z, facing: -Math.PI / 2 }
+      return { x: rect.x1 - 4.5, z: world.plot.center.z, facing: -Math.PI / 2 }
     },
     update(dt, focus, playerGroup, tutorialStep, busy) {
       syncCarry(playerGroup)
@@ -283,8 +304,9 @@ export function createPlot(scene, world, fx, hud) {
         if (tut) {
           arrow.position.set(sp.x, 2.6 + Math.sin(t * 4) * 0.3, sp.z)
           arrow.rotation.y = t * 1.5
-          showGuide(focus, sp, dt)
-        } else hideGuide()
+        }
+        // Chevrons lead you to the free spot whenever you carry a dino from the hotbar.
+        showGuide(focus, sp, dt)
         if (Math.hypot(focus.x - sp.x, focus.z - sp.z) < PLACE.spotRadius) api.placeAt(slot, playerGroup)
       } else {
         arrow.visible = false

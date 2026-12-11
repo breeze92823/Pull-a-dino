@@ -400,7 +400,11 @@ export function buildWorld(scene) {
 
   // --- Plots ----------------------------------------------------------------------------------
   const plotGroup = new Group()
-  const plotInfo = { slots: [], podium: null, sign: null }
+  // Every plot's layout (multiplayer: each player in the room owns one, net.js assigns it), and
+  // `plotInfo` = YOUR plot, whose coordinate objects plot.js and bench.js hold on to: setMyPlot()
+  // copies another plot's coordinates into them in place.
+  const plotsInfo = []
+  const plotInfo = { slots: [], podium: null, sign: null, index: 0 }
   const pondMat = M('#8fd8ff', { roughness: 0.25 })
   const dirtRim = M('#9a6a3a')
   const dirtIn = M('#4a2f1c')
@@ -435,7 +439,7 @@ export function buildWorld(scene) {
     const sx = x1 + 0.6
     const sz = p.z + 4.6
     for (const s of [-1, 1]) box(plotGroup, 0.4, 3.2, 0.4, sx, 1.6, sz + s * 3)
-    const board = paintBoard(p.mine ? 'YOUR PLOT' : 'EMPTY PLOT', { w: 768, h: 180, font: 104 })
+    const board = paintBoard('EMPTY PLOT', { w: 768, h: 180, font: 104 })
     const bt = new CanvasTexture(board.canvas)
     bt.colorSpace = SRGBColorSpace
     const bm = new MeshLambertMaterial({ map: bt })
@@ -454,31 +458,73 @@ export function buildWorld(scene) {
     put(plotGroup, new CylinderGeometry(1.3, 1.5, 0.4, 20), M('#ff5fb8'), px, 0.2, pz)
     put(plotGroup, new CylinderGeometry(0.9, 1.1, 0.25, 20), M('#ffd23f'), px, 0.5, pz)
     box(plotGroup, 0.3, 2.2, 0.3, px, 1.7, pz, M('#ff9ad4'))
-    const screen = paintBoard(p.mine ? '$0/s\n0/3' : '---', { w: 256, h: 192, font: 56, bg: '#ff3fae', border: '#ffd23f', outline: '#5a0040' })
+    const screen = paintBoard('---', { w: 256, h: 192, font: 56, bg: '#ff3fae', border: '#ffd23f', outline: '#5a0040' })
     const st = new CanvasTexture(screen.canvas)
     st.colorSpace = SRGBColorSpace
     const screenMesh = new Mesh(new BoxGeometry(0.25, 1.5, 2.0), [new MeshLambertMaterial({ map: st }), M('#c21f8a'), M('#c21f8a'), M('#c21f8a'), M('#c21f8a'), M('#c21f8a')])
     screenMesh.position.set(px, 3.3, pz)
     scene.add(screenMesh)
-    if (p.mine) {
-      plotInfo.podium = { screen, tex: st }
-      // Dino spots: a 5 x 2 grid in the open middle of the plot, filled from the centre out.
-      for (let i = 0; i < 10; i++) {
-        const col = [2, 1, 3, 0, 4][i % 5]
-        const row = Math.floor(i / 5)
-        plotInfo.slots.push({ x: x0 + 11 + col * 3, z: p.z - 1 + row * 6 })
-      }
-      // The bench spot (the round pad on the slab) and the gold plate that unlocks it.
-      plotInfo.bench = { x: x1 + 4.8, z: p.z + 6.8 }
-      plotInfo.plate = { x: x1 + 9, z: p.z + 5.6 }
-      plotInfo.rect = { x0, x1, z0, z1 }
-      plotInfo.entrance = { x: x1 + 2.5, z: p.z }
-      const tag = label('YOUR PLOT', 1.1, { color: '#7dff7a', outline: '#0b3a10' })
-      tag.position.set(p.x, 7, p.z)
-      scene.add(tag)
-      plotInfo.tag = tag
+    const info = { index: idx, center: { x: p.x, z: p.z }, podium: { screen, tex: st }, sign: { board, tex: bt }, slots: [], owner: null, nameTag: null }
+    // Dino spots: a 5 x 2 grid in the open middle of the plot, filled from the centre out.
+    for (let i = 0; i < 10; i++) {
+      const col = [2, 1, 3, 0, 4][i % 5]
+      const row = Math.floor(i / 5)
+      info.slots.push({ x: x0 + 11 + col * 3, z: p.z - 1 + row * 6 })
     }
+    // The bench spot (the round pad on the slab) and the gold plate that unlocks it.
+    info.bench = { x: x1 + 4.8, z: p.z + 6.8 }
+    info.plate = { x: x1 + 9, z: p.z + 5.6 }
+    info.rect = { x0, x1, z0, z1 }
+    info.entrance = { x: x1 + 2.5, z: p.z }
+    plotsInfo.push(info)
   })
+  // Yours starts as plot 0 (offline / until the server assigns one).
+  {
+    const first = plotsInfo[0]
+    plotInfo.podium = first.podium
+    plotInfo.slots = first.slots.map((sp) => ({ ...sp }))
+    plotInfo.bench = { ...first.bench }
+    plotInfo.plate = { ...first.plate }
+    plotInfo.rect = { ...first.rect }
+    plotInfo.entrance = { ...first.entrance }
+    plotInfo.center = { ...first.center }
+    const tag = label('YOUR PLOT', 1.1, { color: '#7dff7a', outline: '#0b3a10' })
+    tag.position.set(first.center.x, 7, first.center.z)
+    scene.add(tag)
+    plotInfo.tag = tag
+  }
+  // Repaints a plot's entrance sign and floating name: yours, another player's, or empty.
+  function paintPlot(info) {
+    const mine = info.index === plotInfo.index
+    const owner = info.owner
+    const text = mine ? 'YOUR PLOT' : owner ? `${owner.toUpperCase().slice(0, 12)}'S PLOT` : 'EMPTY PLOT'
+    const fresh = paintBoard(text, { w: 768, h: 180, font: text.length > 14 ? 64 : 104 })
+    const ctx = info.sign.board.canvas.getContext('2d')
+    ctx.clearRect(0, 0, 768, 180)
+    ctx.drawImage(fresh.canvas, 0, 0)
+    info.sign.tex.needsUpdate = true
+    // Another player's name floats over their plot (yours has YOUR PLOT).
+    if (info.nameTag) {
+      scene.remove(info.nameTag)
+      info.nameTag.material.map?.dispose()
+      info.nameTag.material.dispose()
+      info.nameTag = null
+    }
+    if (owner && !mine) {
+      info.nameTag = label(owner, 1.0, { color: '#ffe14a', outline: '#3a2400' })
+      info.nameTag.position.set(info.center.x, 7, info.center.z)
+      scene.add(info.nameTag)
+    }
+    if (!owner && !mine) paintScreen(info, '---')
+  }
+  function paintScreen(info, text) {
+    const draw = paintBoard(text, { w: 256, h: 192, font: 52, bg: '#ff3fae', border: '#ffd23f', outline: '#5a0040' })
+    const ctx = info.podium.screen.canvas.getContext('2d')
+    ctx.clearRect(0, 0, 256, 192)
+    ctx.drawImage(draw.canvas, 0, 0)
+    info.podium.tex.needsUpdate = true
+  }
+  plotsInfo.forEach(paintPlot)
 
   // --- Stations ------------------------------------------------------------------------------
   const stationGroup = new Group()
@@ -624,47 +670,62 @@ export function buildWorld(scene) {
   subMesh.position.set((gap + W) / 2, 5, front + T + 0.05)
   scene.add(subMesh)
 
-  // Records board (east wall): your own stats, redrawn when they change.
-  const boardCanvas = document.createElement('canvas')
-  boardCanvas.width = 512
-  boardCanvas.height = 640
-  const boardTex = new CanvasTexture(boardCanvas)
-  boardTex.colorSpace = SRGBColorSpace
+  // Records boards (east wall): your own stats, and the server's top players (main.js),
+  // redrawn when they change.
   const boards = new Group()
-  box(boards, 0.6, 8.4, 7.4, W - 0.4, 4.6, 14, M('#3a2a8a'))
-  const boardMesh = new Mesh(new PlaneGeometry(6.6, 8.2), new MeshLambertMaterial({ map: boardTex }))
-  boardMesh.position.set(W - 0.75, 4.6, 14)
-  boardMesh.rotation.y = -Math.PI / 2
-  scene.add(boards, boardMesh)
-  function drawRecords(rows) {
-    const x = boardCanvas.getContext('2d')
-    const g = x.createLinearGradient(0, 0, 0, 640)
-    g.addColorStop(0, '#5b3fd9')
-    g.addColorStop(1, '#2a1a7a')
-    x.fillStyle = g
-    x.fillRect(0, 0, 512, 640)
-    x.fillStyle = '#ffd23f'
-    x.fillRect(0, 0, 512, 96)
-    x.font = '700 56px Fredoka, sans-serif'
-    x.textAlign = 'center'
-    x.fillStyle = '#3a1a00'
-    x.fillText('YOUR RECORDS', 256, 68)
-    x.textAlign = 'left'
-    rows.forEach(([k, v], i) => {
-      const y = 160 + i * 92
-      x.fillStyle = i % 2 ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.16)'
-      x.fillRect(20, y - 50, 472, 80)
-      x.font = '600 34px Fredoka, sans-serif'
-      x.fillStyle = '#cfe0ff'
-      x.fillText(k, 40, y)
-      x.font = '700 40px Fredoka, sans-serif'
-      x.fillStyle = '#ffffff'
-      x.textAlign = 'right'
-      x.fillText(v, 476, y + 4)
-      x.textAlign = 'left'
-    })
-    boardTex.needsUpdate = true
+  function wallBoard(z) {
+    const canvas = document.createElement('canvas')
+    canvas.width = 512
+    canvas.height = 640
+    const tex = new CanvasTexture(canvas)
+    tex.colorSpace = SRGBColorSpace
+    box(boards, 0.6, 8.4, 7.4, W - 0.4, 4.6, z, M('#3a2a8a'))
+    const mesh = new Mesh(new PlaneGeometry(6.6, 8.2), new MeshLambertMaterial({ map: tex }))
+    mesh.position.set(W - 0.75, 4.6, z)
+    mesh.rotation.y = -Math.PI / 2
+    scene.add(mesh)
+    // rows: [[label, value, highlight?]]
+    return (heading, rows, footer = '') => {
+      const x = canvas.getContext('2d')
+      const g = x.createLinearGradient(0, 0, 0, 640)
+      g.addColorStop(0, '#5b3fd9')
+      g.addColorStop(1, '#2a1a7a')
+      x.fillStyle = g
+      x.fillRect(0, 0, 512, 640)
+      x.fillStyle = '#ffd23f'
+      x.fillRect(0, 0, 512, 96)
+      x.font = `700 ${heading.length > 14 ? 44 : 56}px Fredoka, sans-serif`
+      x.textAlign = 'center'
+      x.fillStyle = '#3a1a00'
+      x.fillText(heading, 256, 68)
+      const step = rows.length > 6 ? 50 : 92
+      const font = rows.length > 6 ? 28 : 34
+      rows.forEach(([k, v, hi], i) => {
+        const y = (rows.length > 6 ? 140 : 160) + i * step
+        x.fillStyle = hi ? 'rgba(255,210,63,0.35)' : i % 2 ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.16)'
+        x.fillRect(20, y - step * 0.62, 472, step * 0.88)
+        x.textAlign = 'left'
+        x.font = `600 ${font}px Fredoka, sans-serif`
+        x.fillStyle = '#cfe0ff'
+        x.fillText(k, 40, y)
+        x.font = `700 ${font + 6}px Fredoka, sans-serif`
+        x.fillStyle = '#ffffff'
+        x.textAlign = 'right'
+        x.fillText(v, 476, y + 4)
+      })
+      if (footer) {
+        x.textAlign = 'center'
+        x.font = '600 28px Fredoka, sans-serif'
+        x.fillStyle = '#ffd23f'
+        x.fillText(footer, 256, 618)
+      }
+      tex.needsUpdate = true
+    }
   }
+  const recordsBoard = wallBoard(14)
+  const drawRecords = (rows) => recordsBoard('YOUR RECORDS', rows)
+  const drawLeaders = wallBoard(24)
+  scene.add(boards)
 
   // Bake the static hub groups (one mesh per material).
   for (const grp of [hub, edge, arch, dock, lampPosts, plotGroup, stationGroup]) {
@@ -1010,20 +1071,46 @@ export function buildWorld(scene) {
   return {
     stations,
     plot: plotInfo,
+    plots: plotsInfo,
+    // Makes plot `i` yours: its coordinates go into the objects plot.js / bench.js hold (in
+    // place), the YOUR PLOT tag and podium screen follow. Returns false when it already is.
+    setMyPlot(i) {
+      const next = plotsInfo[i]
+      if (!next || i === plotInfo.index) return false
+      const prev = plotsInfo[plotInfo.index]
+      plotInfo.index = i
+      next.slots.forEach((sp, k) => Object.assign(plotInfo.slots[k], sp))
+      Object.assign(plotInfo.bench, next.bench)
+      Object.assign(plotInfo.plate, next.plate)
+      Object.assign(plotInfo.rect, next.rect)
+      Object.assign(plotInfo.entrance, next.entrance)
+      Object.assign(plotInfo.center, next.center)
+      plotInfo.podium = next.podium
+      plotInfo.tag.position.set(next.center.x, 7, next.center.z)
+      next.owner = null
+      paintPlot(prev)
+      paintPlot(next)
+      return true
+    },
+    // Another player's name on plot `i` (null = empty).
+    setPlotOwner(i, name) {
+      const info = plotsInfo[i]
+      if (!info || info.owner === (name || null)) return
+      info.owner = name || null
+      paintPlot(info)
+    },
+    // The podium screen of plot `i` (another player's: their dino count).
+    setPlotScreenAt(i, text) {
+      if (plotsInfo[i] && i !== plotInfo.index) paintScreen(plotsInfo[i], text)
+    },
     throwHere,
     arrow,
     drawRecords,
+    drawLeaders,
     zoneOf,
     // The plot podium screen.
     setPlotScreen(text) {
-      const sc = plotInfo.podium
-      if (!sc) return
-      sc.screen.canvas.getContext('2d')
-      const draw = paintBoard(text, { w: 256, h: 192, font: 52, bg: '#ff3fae', border: '#ffd23f', outline: '#5a0040' })
-      const ctx = sc.screen.canvas.getContext('2d')
-      ctx.clearRect(0, 0, 256, 192)
-      ctx.drawImage(draw.canvas, 0, 0)
-      sc.tex.needsUpdate = true
+      paintScreen(plotsInfo[plotInfo.index], text)
     },
     update(dt, t) {
       for (const fn of animated) fn(dt, t)

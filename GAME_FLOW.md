@@ -37,7 +37,7 @@ cash ($) price here.
 - **Gifts**: a free gift on a playtime timer; a chest every 2 h (or opened early for cash).
 - **Index**: every dino per zone, silhouette and odds until found.
 - **Per-throw offers** (cash, this throw only): 100x Luck, Clover Charm x5 luck, Lava Launch +60% distance, Rainbow Board x10 luck.
-- **Save**: localStorage.
+- **Save**: the game server (cloud save for signed-in players), with localStorage as the offline fallback.
 
 ## 3. Audio
 

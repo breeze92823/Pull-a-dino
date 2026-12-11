@@ -20,6 +20,8 @@ const configSrc = readFileSync(join(root, 'src/config.js'), 'utf8')
 // Harpoon luck % and trail luck from config.js (it needs Vite's import.meta.env, so parse it).
 const HARP_PCT = [...configSrc.matchAll(/^\s*\['[a-z]+', '[^']+', (\d+), /gm)].map((m) => +m[1])
 const TRAIL_LUCK = [...configSrc.matchAll(/^\s*\{ id: '[a-z]+', name: '[^']+ Trail', price: [\de.]+, luck: ([\d.]+)/gm)].map((m) => +m[1])
+// Dino Index: each zone whose whole pool has been found adds this much to all income.
+const INDEX_BONUS = +(configSrc.match(/INDEX_ZONE_BONUS = ([\d.]+)/)?.[1] ?? 0)
 const NZ = 30
 const TARGET = (n) => 20 * (Math.pow(1.1, n) - 1) * 60 // s to reach zone index n
 const harpTarget = (i) => TARGET((29 * i) / (HARP_PCT.length - 1))
@@ -69,7 +71,9 @@ export function simulate(cal, { seed = 1, hours = 6.5, log = false } = {}) {
   const earnedAt = [] // [t, earned]
   const powerAt = []
   const zoneIncome = new Array(NZ).fill(0)
-  const income = () => plot.reduce((s, x) => s + x, 0)
+  const found = zones.map(() => new Set()) // dino ids found per zone
+  let done = 0 // zones with every dino found
+  const income = () => plot.reduce((s, x) => s + x, 0) * (1 + INDEX_BONUS * done)
   const bm = (kind) => boosts.filter((b) => b.kind === kind && b.until > t).reduce((m, b) => m * b.mult, 1)
 
   while (t < hours * 3600) {
@@ -105,6 +109,10 @@ export function simulate(cal, { seed = 1, hours = 6.5, log = false } = {}) {
     const pool = pools[zi]
     let got = pool[pool.length - 1]
     for (const d of pool) if (R() < luck / d.odds) { got = d; break }
+    if (!found[zi].has(got.id)) {
+      found[zi].add(got.id)
+      if (found[zi].size === pool.length) done++
+    }
     const inc = incomeFor(got.odds, zones[zi].cash)
     plot.push(inc)
     plot.sort((a, b) => b - a)
@@ -162,7 +170,7 @@ export function simulate(cal, { seed = 1, hours = 6.5, log = false } = {}) {
     }
   }
   const scale = luckSum.map((s, i) => (luckN[i] ? Math.exp(s / luckN[i]) : 0))
-  return { arrival, harpAt, trailAt, scale, earnedAt, powerAt, zoneIncome, power, harp, trail }
+  return { arrival, harpAt, trailAt, scale, earnedAt, powerAt, zoneIncome, power, harp, trail, done }
 }
 
 // Linear lookup in a [[t, v]] series.
@@ -205,7 +213,8 @@ function fit() {
   const cal = {
     power: CAL.power.slice(),
     scale: CAL.scale.slice(),
-    harpoon: CAL.harpoon?.slice() ?? HARP_PCT.map((_, i) => (i ? Math.round(30 * Math.pow(2.6, i)) : 0)),
+    // New tiers past the fitted ones start from the last fitted price x 2.2 per tier.
+    harpoon: HARP_PCT.map((_, i, a) => CAL.harpoon?.[i] ?? (CAL.harpoon?.length ? CAL.harpoon.at(-1) * Math.pow(2.2, i - CAL.harpoon.length + 1) : (i ? Math.round(30 * Math.pow(2.6, i)) : 0))),
     trail: CAL.trail?.slice() ?? TRAIL_LUCK.map((_, i) => (i ? Math.round(2000 * Math.pow(20, i)) : 0)),
   }
   for (let it = 0; it < 60; it++) {
@@ -256,6 +265,7 @@ function report(cal) {
   }
   console.log('harpoons bought at (min):', r.harpAt.map((s) => (s / 60).toFixed(0)).join(' '))
   console.log('trails bought at (min):', r.trailAt.map((s) => (s / 60).toFixed(0)).join(' '))
+  console.log('index zones completed:', r.runs.map((x) => x.done).join(' '))
   console.log('final power', r.runs.map((x) => x.power.toExponential(2)).join(' '), 'harpoon tier', r.runs.map((x) => x.harp + 1).join(' '))
 }
 

@@ -4,8 +4,8 @@
 // It drives the cinematic camera, the throw poses, the held/flying harpoon, the
 // trail, the HUD readouts, the roll and the tutorial.
 import { CircleGeometry, Euler, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three'
-import { CAMERA, CANYON, DOCK, OFFERS, PAD, THROW, ZONES, AUTO_PRICE } from './config.js'
-import { S, addDino, setCarry, boostMult, dinoDef, emit, harpoonDef, on, priceFor, spend, standingLuck, takeNextLuck, trailDef, zoneDef } from './state.js'
+import { CAMERA, CANYON, DOCK, OFFERS, PAD, THROW, ZONES, AUTO_PRICE, INDEX_ZONE_BONUS } from './config.js'
+import { S, addDino, setCarry, boostMult, dinoDef, emit, harpoonDef, indexMult, on, priceFor, spend, standingLuck, takeNextLuck, trailDef, zoneDef } from './state.js'
 import { player, resetPlayer } from './player.js'
 import { inputState } from './input.js'
 import { endCinematic, setCinematic, syncYawToPlayer } from './camera.js'
@@ -371,10 +371,18 @@ export function createDirector(d) {
     setState('impact')
   }
 
+  // Finishing a zone's index page: +10% cash for good.
+  function zoneDoneToast(zone) {
+    setTimeout(() => {
+      sfx.claim()
+      hud.toast(`📖 ${zone.name} index complete! +${Math.round(INDEX_ZONE_BONUS * 100)}% money (now x${indexMult().toFixed(1)})`, '#ffe066')
+    }, 900)
+  }
+
   function startReveal(def, mode, at, extra = {}) {
     // After the placing step of the tutorial, new dinos drop onto a free spot by themselves.
     const firstPull = S.tutorial === 0 && mode === 'box'
-    const { rec, first, count } = addDino(def.id, S.tutorial >= 2)
+    const { rec, first, count, completed } = addDino(def.id)
     duckMusic(true)
     hud.setMode('reveal')
     reveal
@@ -403,10 +411,8 @@ export function createDirector(d) {
           hud.toast(`${def.name} added to your Dinos! 🦖`, '#7dff6a')
           return
         }
-        if (rec.slot != null) {
-          d.plot.greet(rec.uid)
-          hud.toast(`${def.name} joined your plot!`, '#7dff6a')
-        } else hud.toast(`${def.name} is in your backpack • set it down on your plot`, '#7fd3ff')
+        hud.toast(`${def.name} added to your hotbar • select it and set it down on your plot`, '#7fd3ff')
+        if (completed) zoneDoneToast(completed)
         if (mode === 'egg') {
           playerGroup.visible = true
           setState('explore')
@@ -496,8 +502,9 @@ export function createDirector(d) {
       const def = dinoDef(id)
       if (!def) return
       if (state !== 'explore') {
-        addDino(id, S.tutorial >= 2)
-        hud.toast(`${def.name} joined your dinos!`, '#7dff6a')
+        const { completed } = addDino(id)
+        hud.toast(`${def.name} added to your hotbar!`, '#7dff6a')
+        if (completed) zoneDoneToast(completed)
         return
       }
       const f = player.facing

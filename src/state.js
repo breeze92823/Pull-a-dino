@@ -1,11 +1,15 @@
 // Game state, economy and save. One plain object mutated in place, saved to
-// localStorage (debounced). Everything that changes calls emit(kind) so the HUD
-// and the plot can react without polling.
-import { BENCH, BEGINNER, CHEST, DAILY, DINOS, EXCLUSIVE_DINOS, GIFT, HARPOONS, PENS, RARITIES, SAVE_KEY, SELL_SECS, TRAILS, WHEEL, ZONES } from './config.js'
+// localStorage (debounced) and, for a signed-in player, to the game server (net.js: the
+// server's copy is the save, the browser's the offline fallback; the newer `savedAt` wins).
+// Everything that changes calls emit(kind) so the HUD and the plot can react without polling.
+import { BENCH, BEGINNER, CHEST, DAILY, DINOS, EXCLUSIVE_DINOS, GIFT, HARPOONS, INDEX_ZONE_BONUS, PENS, RARITIES, SAVE_KEY, SELL_SECS, TRAILS, WHEEL, ZONES } from './config.js'
 import { incomeFor } from './zones.js'
+import { knobs } from './knobs.js'
 
 const fresh = () => ({
   v: 2,
+  savedAt: 0, // epoch ms of the last save (browser vs server: the newer wins)
+  owner: '', // the signed-in account this save belongs to ('' = a guest's / not yet synced)
   money: 0,
   power: 10,
   harpoon: HARPOONS[0].id, // equipped (harpoons are bought in tier order)
@@ -28,14 +32,20 @@ const fresh = () => ({
   daily: { day: 0, last: '' }, // streak day claimed last (1-7) and its local date key
   giftAt: GIFT.every, // play-time s when the next free gift is ready
   chestAt: Date.now() + CHEST.every * 1000,
-  wheelFree: 1,
-  wheelAt: WHEEL.freeEvery, // play-time s of the next free spin
+  wheelFree: 1, // the server's count while connected (net.js), else counted here
+  wheelAt: WHEEL.freeEvery, // play-time s of the next free spin (offline only)
   tutorial: 0, // 0 throw, 1 place your dino, 2 unlock the bench, 3 bench press, 4 better harpoon, 5+ done
   stats: { throws: 0, best: 0, bestOdds: 0, earned: 0, perfect: 0 },
   settings: { music: 0.7, sfx: 0.9 },
 })
 
 export const S = fresh()
+
+// What the game server owns while connected (net.js fills these; null = offline, play on the
+// browser save): the wheel's free-spin clock { nextAt, skew } and the daily streak
+// { today, claimed, nextAt, skew } (skew = server clock - this clock, ms).
+export const remote = { wheel: null, daily: null }
+const serverNow = (r) => Date.now() + (r?.skew ?? 0)
 
 // --- Lookups ------------------------------------------------------------------------
 const byId = new Map()
@@ -52,8 +62,16 @@ export function rarityOf(x) {
   }
   return RARITIES.find((r) => x < r.below) ?? RARITIES[RARITIES.length - 1]
 }
+// Zones whose whole pool has been found: each one adds INDEX_ZONE_BONUS to all income.
+export const zoneComplete = (z) => DINOS[z.id].every((d) => S.found[d.id])
+let doneCache = -1
+export function zonesComplete() {
+  if (doneCache < 0) doneCache = ZONES.filter(zoneComplete).length
+  return doneCache
+}
+export const indexMult = () => 1 + INDEX_ZONE_BONUS * zonesComplete()
 export function incomeOf(def) {
-  return incomeFor(def.odds, zoneDef(def.zone).cash)
+  return incomeFor(def.odds, zoneDef(def.zone).cash) * indexMult()
 }
 export const harpoonDef = (id = S.harpoon) => HARPOONS.find((h) => h.id === id) ?? HARPOONS[0]
 export const trailDef = (id = S.trail) => TRAILS.find((t) => t.id === id) ?? TRAILS[0]
@@ -88,6 +106,9 @@ export function emit(kind, data) {
 
 // --- Save -----------------------------------------------------------------------------
 let saveTimer = 0
+let saveHook = null
+// net.js: called with S after every save (it throttles its own uploads).
+export const onSaved = (fn) => (saveHook = fn)
 function scheduleSave() {
   if (saveTimer) return
   saveTimer = setTimeout(save, 1500)
@@ -95,36 +116,47 @@ function scheduleSave() {
 export function save() {
   clearTimeout(saveTimer)
   saveTimer = 0
+  S.savedAt = Date.now()
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(S))
   } catch {
     // Storage full or blocked: keep playing unsaved.
   }
+  saveHook?.(S)
 }
 export function load() {
   try {
     const raw = localStorage.getItem(SAVE_KEY)
-    if (!raw) return
-    const data = JSON.parse(raw)
-    const base = fresh()
-    Object.assign(S, base, data, { stats: { ...base.stats, ...data.stats }, settings: { ...base.settings, ...data.settings }, bench: { ...base.bench, ...data.bench }, daily: { ...base.daily, ...data.daily } })
-    S.dinos = S.dinos.filter((d) => byId.has(d.id))
-    fixHarpoons()
-    if ((data.v ?? 1) < 2) {
-      // v1 put the best dinos on the plot by itself: place them, and remap the tutorial
-      // (v1: throw, pull, visit plot, harpoon, super) onto the new steps.
-      const best = [...S.dinos].sort((a, b) => incomeOf(dinoDef(b.id)) - incomeOf(dinoDef(a.id)))
-      for (const d of S.dinos) d.slot = null
-      best.slice(0, S.slots).forEach((d, i) => (d.slot = i))
-      const t = data.tutorial ?? 0
-      S.tutorial = t <= 1 ? 0 : t <= 4 ? 2 : t
-      S.v = 2
-    }
-    for (const d of S.dinos) if (d.slot === undefined || d.slot >= S.slots) d.slot = null
-    if (!S.dinos.some((d) => d.uid === S.carry && d.slot == null)) S.carry = null
+    if (raw) applySave(JSON.parse(raw))
   } catch {
     // Corrupt save: start fresh.
   }
+}
+// Replaces the game state with a save (the browser's, or the server's `progress`). `keep` = the
+// fields of the current state to carry over (net.js keeps the harpoon ladder, which the server
+// merges on its own). Refreshes everything that draws from S.
+export function applySave(data, keep = []) {
+  const kept = Object.fromEntries(keep.map((k) => [k, S[k]]))
+  const base = fresh()
+  for (const k of Object.keys(S)) delete S[k]
+  Object.assign(S, base, data, { stats: { ...base.stats, ...data.stats }, settings: { ...base.settings, ...data.settings }, bench: { ...base.bench, ...data.bench }, daily: { ...base.daily, ...data.daily } }, kept)
+  doneCache = -1
+  S.dinos = (Array.isArray(S.dinos) ? S.dinos : []).filter((d) => byId.has(d.id))
+  fixHarpoons()
+  if ((data.v ?? 1) < 2) {
+    // v1 put the best dinos on the plot by itself: place them, and remap the tutorial
+    // (v1: throw, pull, visit plot, harpoon, super) onto the new steps.
+    const best = [...S.dinos].sort((a, b) => incomeOf(dinoDef(b.id)) - incomeOf(dinoDef(a.id)))
+    for (const d of S.dinos) d.slot = null
+    best.slice(0, S.slots).forEach((d, i) => (d.slot = i))
+    const t = data.tutorial ?? 0
+    S.tutorial = t <= 1 ? 0 : t <= 4 ? 2 : t
+    S.v = 2
+  }
+  for (const d of S.dinos) if (d.slot === undefined || d.slot >= S.slots) d.slot = null
+  if (!S.dinos.some((d) => d.uid === S.carry && d.slot == null)) S.carry = null
+  for (const kind of ['money', 'power', 'super', 'boosts', 'shop', 'dinos', 'carry', 'tutorial', 'daily']) listeners.get(kind)?.forEach((fn) => fn({}))
+  listeners.get('lift')?.forEach((fn) => fn({ levels: 0 }))
 }
 // Owned harpoons are always a run of tiers from 1 (the shop sells them in order): keep the
 // longest owned prefix of the catalog, and an owned equipped one. Old saves (the 6-harpoon
@@ -185,12 +217,14 @@ export function setCarry(uid) {
   S.carry = uid
   emit('carry')
 }
-export function income() {
+export function baseIncome() {
   let sum = 0
   for (const d of plotDinos()) sum += incomeOf(dinoDef(d.id))
   return sum
 }
-export const priceFor = (min, secs) => Math.max(min, Math.round(income() * secs))
+// Cash per second earned now (a Boxity event may multiply it). Prices use baseIncome().
+export const income = () => baseIncome() * knobs.coinsMultiplier
+export const priceFor = (min, secs) => Math.max(min, Math.round(baseIncome() * secs))
 export const slotPrice = () => Math.round(PENS.price * Math.pow(PENS.growth, S.slots - PENS.start))
 export const sellPrice = (def) => Math.max(5, Math.round(incomeOf(def) * SELL_SECS))
 
@@ -206,8 +240,13 @@ export function addDino(id, autoPlace = false) {
   S.dinos.push(rec)
   const def = dinoDef(id)
   if (def.odds > S.stats.bestOdds) S.stats.bestOdds = def.odds
+  // A first find can finish its zone's page in the index: +income for good.
+  const zone = first && def.zone ? zoneDef(def.zone) : null
+  const completed = zone && DINOS[zone.id]?.some((d) => d.id === id) && zoneComplete(zone) ? zone : null
+  doneCache = -1
   emit('dinos', { rec, first })
-  return { rec, first, count: S.found[id] }
+  if (completed) emit('zoneComplete', { zone: completed, total: zonesComplete() })
+  return { rec, first, count: S.found[id], completed }
 }
 export function sellDino(uid) {
   const i = S.dinos.findIndex((d) => d.uid === uid)
@@ -227,7 +266,7 @@ export const xpNeed = (level = S.bench.level) => Math.round(BENCH.xpBase * Math.
 // Adds XP; returns how many levels were gained (each one is +power).
 export function addLiftXp(n) {
   const b = S.bench
-  b.xp += n * boostMult('xp')
+  b.xp += n * boostMult('xp') * knobs.xpMultiplier
   let levels = 0
   while (b.xp >= xpNeed(b.level)) {
     b.xp -= xpNeed(b.level)
@@ -290,9 +329,13 @@ export function luckSources() {
   const beginnerLeft = BEGINNER.minutes * 60 - S.playTime
   if (beginnerLeft > 0) out.push({ label: 'BEGINNER', mult: BEGINNER.luck, left: beginnerLeft })
   for (const b of S.boosts) if (kindOf(b) === 'luck') out.push({ label: b.label, mult: b.mult ?? b.luck, left: b.left })
+  if (knobs.luckMultiplier > 1) out.push({ label: 'EVENT', mult: knobs.luckMultiplier })
   return out
 }
 export const standingLuck = () => luckSources().reduce((m, s) => m * s.mult, 1)
+
+// Seconds until the next free wheel spin (the server's clock while connected).
+export const wheelSecs = () => (remote.wheel ? (remote.wheel.nextAt - serverNow(remote.wheel)) / 1000 : S.wheelAt - S.playTime)
 
 // Called every frame with real dt: play time, boost timers, income.
 let incomeAcc = 0
@@ -304,7 +347,7 @@ export function tick(dt) {
   const before = S.boosts.length
   S.boosts = S.boosts.filter((b) => b.left > 0)
   if (S.boosts.length !== before) changed = true
-  if (S.wheelFree < WHEEL.cap && S.playTime >= S.wheelAt) {
+  if (!remote.wheel && S.wheelFree < WHEEL.cap && S.playTime >= S.wheelAt) {
     S.wheelFree++
     S.wheelAt = S.playTime + WHEEL.freeEvery
     changed = true
@@ -331,7 +374,9 @@ const dayKey = (t) => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
 }
 // today = the streak day (1-7) that belongs to today; claimed = it was already taken.
+// Connected: the server's streak (UTC days). Offline: this browser's local dates.
 export function dailyStatus(now = Date.now()) {
+  if (remote.daily) return { today: remote.daily.today, claimed: remote.daily.claimed }
   const today = dayKey(now)
   const yesterday = dayKey(new Date(now).setDate(new Date(now).getDate() - 1))
   const { day, last } = S.daily
@@ -339,15 +384,22 @@ export function dailyStatus(now = Date.now()) {
   if (last === yesterday && day > 0) return { today: (day % DAILY.length) + 1, claimed: false }
   return { today: 1, claimed: false }
 }
+// Offline claim (net.js claims through the server while connected, then calls markDaily).
 export function claimDaily() {
   const st = dailyStatus()
   if (st.claimed) return null
-  S.daily = { day: st.today, last: dayKey(Date.now()) }
-  emit('daily')
+  markDaily(st.today)
   return DAILY[st.today - 1]
 }
-// Time until the next local midnight (s).
+// Records streak day `day` as claimed today (the local copy, for offline play).
+export function markDaily(day) {
+  S.daily = { day, last: dayKey(Date.now()) }
+  if (remote.daily) remote.daily = { ...remote.daily, today: day, claimed: true }
+  emit('daily')
+}
+// Time until the next day starts (s): the server's UTC midnight while connected, else local midnight.
 export function secsToTomorrow(now = Date.now()) {
+  if (remote.daily) return Math.max(0, (remote.daily.nextAt - serverNow(remote.daily)) / 1000)
   const d = new Date(now)
   d.setHours(24, 0, 0, 0)
   return (d - now) / 1000

@@ -12,7 +12,9 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {
   Color,
+  DoubleSide,
   FrontSide,
+  Matrix4,
   MeshStandardMaterial,
   NearestFilter,
   NearestMipmapLinearFilter,
@@ -21,6 +23,7 @@ import {
 } from 'three'
 import { MATERIAL_PBR, PLAYER_DIMS, PROPORTIONS, RIG, RIG_HEIGHT, clamp } from '../config.js'
 import { AVATAR_SLOTS, assetUrl, composedSkinUrl, describeItem, isEquipped, itemUrls, partUrl, skinUrl } from './cdn.js'
+import { getAccessorySlots, getAccessoryUrls, staticUrl } from '../bloxity.js'
 
 const HAT_LIFT = 0.8
 
@@ -199,6 +202,77 @@ async function applyItem(root, slot, id) {
   anchor.add(object)
 }
 
+// --- Bone-attached accessory slots (hand, shoes, held items, and any slot Boxity adds later) ---
+// The SDK lists every slot besides hat and back (getAccessorySlots); the ones AVATAR_SLOTS already
+// places (hair, mask, neck, chest, waist) are skipped. Without the SDK the documented hand and
+// shoes slots are used. Placement per the docs: under `bone` with local = restInverse(bone) *
+// translate(origin), and a mirrored copy under `mirrorBone` (hands and shoes are pairs).
+// restInverse comes from the rig's rest pose, captured before any animation or proportions, never
+// from skeleton.boneInverses (the leaf bones' inverse binds are 90 degrees off).
+const FALLBACK_SLOTS = [
+  { field: 'handId', type: 'hand', bone: 'ArmL2_leaf', mirrorBone: 'ArmR2_leaf', origin: [0, 0, 0] },
+  { field: 'shoesId', type: 'shoes', bone: 'LegL2_leaf', mirrorBone: 'LegR2_leaf', origin: [0, 0, 0] },
+]
+const handled = new Set(AVATAR_SLOTS.map((s) => s.key))
+
+function restInverse(root, bone) {
+  root.updateMatrixWorld(true)
+  return new Matrix4().copy(root.matrixWorld).invert().multiply(bone.matrixWorld).invert()
+}
+
+async function loadAccessory(urls) {
+  if (!urls?.mesh) return null
+  let object
+  try {
+    object = await objLoader.loadAsync(urls.mesh)
+  } catch {
+    return null
+  }
+  let texture = null
+  try {
+    if (urls.texture) texture = configureItemTexture(await textureLoader.loadAsync(urls.texture))
+  } catch {
+    // Untextured is still better than missing.
+  }
+  object.traverse((o) => {
+    if (!o.isMesh) return
+    o.castShadow = true
+    o.material = new MeshStandardMaterial({ ...(texture ? { map: texture } : { color: '#cccccc' }), ...MATERIAL_PBR.PLAYER, side: DoubleSide })
+  })
+  return object
+}
+
+async function applySlot(root, slot, id, rests) {
+  const bone = root.nodes[slot.bone]
+  if (!bone) return
+  const urls = getAccessoryUrls(slot.field, id) || (slot.type ? { mesh: `${staticUrl()}/avatars/items/${slot.type}/${id}.obj`, texture: `${staticUrl()}/avatars/textures/${slot.type}/${id}.png` } : null)
+  const object = await loadAccessory(urls)
+  if (!object) return
+  const origin = new Matrix4().makeTranslation(...(slot.origin ?? [0, 0, 0]))
+  const place = (obj, b, mirror) => {
+    obj.matrixAutoUpdate = false
+    obj.matrix.copy(rests.get(b) ?? restInverse(root, b))
+    if (mirror) obj.matrix.multiply(new Matrix4().makeScale(-1, 1, 1))
+    obj.matrix.multiply(origin)
+    b.add(obj)
+  }
+  place(object, bone, false)
+  const mirror = slot.mirrorBone && root.nodes[slot.mirrorBone]
+  if (mirror) place(slot.mirroredFile ? object.clone() : object.clone(), mirror, !slot.mirroredFile)
+}
+
+async function applyAccessorySlots(root, equipped) {
+  const slots = (getAccessorySlots() ?? FALLBACK_SLOTS).filter((s) => !handled.has(s.field) && isEquipped(equipped[s.field]))
+  if (!slots.length) return
+  // Rest transforms first, while the rig is still in its bind pose.
+  const rests = new Map()
+  for (const s of slots) for (const name of [s.bone, s.mirrorBone]) {
+    const b = name && root.nodes[name]
+    if (b && !rests.has(b)) rests.set(b, restInverse(root, b))
+  }
+  await Promise.all(slots.map((s) => applySlot(root, s, equipped[s.field], rests)))
+}
+
 // A hat can insist on a head ('-1' = the stock one) because it is modelled
 // around it; a custom head would poke through. The portal applies this when
 // the hat is equipped, but looks reaching us another way (e.g. a remote
@@ -225,11 +299,12 @@ export async function attachEquippedAccessories(root, equipped, { signal, skinTe
     await applySkin(root, equipped, skinTextureUrl)
     if (signal?.aborted) return
     // Slots load in parallel; each one swallows its own failure.
-    await Promise.all(
-      AVATAR_SLOTS.filter((slot) => isEquipped(equipped[slot.key])).map((slot) =>
+    await Promise.all([
+      ...AVATAR_SLOTS.filter((slot) => isEquipped(equipped[slot.key])).map((slot) =>
         slot.kind === 'part' ? applyPart(root, slot, equipped[slot.key]) : applyItem(root, slot, equipped[slot.key]),
       ),
-    )
+      applyAccessorySlots(root, equipped),
+    ])
   } catch (err) {
     console.warn('[avatarLoader] equipping avatar failed', err)
   }

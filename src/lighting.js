@@ -148,6 +148,9 @@ export function createLighting(scene, renderer, preset) {
   const c = new Color()
   const lerp = (a, b, t) => a + (b - a) * t
   const mix = (key, out) => out.set(D[key]).lerp(c.set(N[key]), night)
+  // A Boxity event's look (knobs.js): colours ('' = none), fog density 0..1, brightness.
+  const ev = { skyColor: '', fogColor: '', lightTint: '', fogDensity: 0, lightIntensity: 1, timeOfDay: 'day' }
+  const tint = new Color()
 
   function apply() {
     const t = night
@@ -168,6 +171,21 @@ export function createLighting(scene, renderer, preset) {
     sunDirection(N.sunElevation, N.sunAzimuth, tmpB)
     dir.lerpVectors(tmpA, tmpB, t).normalize()
     skyMaterial.uniforms.sunDir.value.copy(dir)
+    // Event look over the day/night blend.
+    if (ev.skyColor) {
+      tint.set(ev.skyColor)
+      skyMaterial.uniforms.top.value.lerp(tint, 0.7)
+      skyMaterial.uniforms.bottom.value.lerp(tint, 0.45)
+    }
+    if (ev.fogColor) scene.fog.color.lerp(tint.set(ev.fogColor), 0.8)
+    if (ev.lightTint) {
+      sun.color.lerp(tint.set(ev.lightTint), 0.6)
+      hemi.color.lerp(tint, 0.4)
+    }
+    sun.intensity *= ev.lightIntensity
+    hemi.intensity *= ev.lightIntensity
+    scene.fog.near = FOG.near * (1 - ev.fogDensity * 0.8)
+    scene.fog.far = lerp(FOG.far, FOG.near + 60, ev.fogDensity)
     const lampLevel = lerp(D.lampIntensity, N.lampIntensity, t)
     for (const lamp of lamps) {
       lamp.light.intensity = lampLevel
@@ -192,6 +210,20 @@ export function createLighting(scene, renderer, preset) {
     },
     toggleDayNight() {
       target = target === 1 ? 0 : 1
+    },
+    // Boxity event knobs (knobs.js): sky / fog / light colours, fog density, brightness, time of
+    // day (day / sunset = half way / night). Defaults put everything back.
+    setEventLook(k) {
+      ev.skyColor = k.skyColor || ''
+      ev.fogColor = k.fogColor || ''
+      ev.lightTint = k.lightTint || ''
+      ev.fogDensity = k.fogDensity || 0
+      ev.lightIntensity = k.lightIntensity || 1
+      // Only a change of the event's time of day moves the sky (the N key keeps working).
+      const tod = k.timeOfDay || 'day'
+      if (tod !== ev.timeOfDay) target = tod === 'night' ? 1 : tod === 'sunset' ? 0.5 : 0
+      ev.timeOfDay = tod
+      apply()
     },
     setShadows(next) {
       sun.castShadow = next.shadows

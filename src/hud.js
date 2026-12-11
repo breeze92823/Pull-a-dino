@@ -6,6 +6,7 @@ import './hud.css'
 import { CHEST, OFFERS, THROW, ZONES } from './config.js'
 import { S, backpack, chipSources, dailyStatus, dinoDef, incomeOf, money, on, priceFor, rarityOf, short, standingLuck } from './state.js'
 import { thumb } from './dinos.js'
+import { onReservedAreas } from './bloxity.js'
 
 function el(tag, cls, parent, html) {
   const e = document.createElement(tag)
@@ -35,6 +36,23 @@ const ROMAN = ['I', 'II', 'III']
 
 export function createHud(h) {
   const root = el('div', 'hud', document.body)
+  // Boxity's toolbar + chat feed (top left): exposed as CSS vars so the compact phone
+  // layout in hud.css keeps every HUD piece out of them.
+  onReservedAreas((areas) => {
+    let bar = 0
+    let chat = 0
+    let chatW = 0
+    for (const a of areas) {
+      const bottom = (a.top || 0) + (a.height || 0)
+      if (a.id === 'chat') {
+        chat = Math.max(chat, bottom)
+        chatW = Math.max(chatW, (a.left || 0) + (a.width || 0))
+      } else bar = Math.max(bar, bottom)
+    }
+    root.style.setProperty('--rsv-bar', `${Math.round(bar)}px`)
+    root.style.setProperty('--rsv-chat', `${Math.round(Math.max(bar, chat))}px`)
+    root.style.setProperty('--rsv-chat-w', `${Math.round(chatW)}px`)
+  })
   // Full-screen tap layer for the throw/reveal (above the canvas and touch controls,
   // below the HUD buttons).
   const tap = el('div', 'hud-tap', root)
@@ -137,9 +155,14 @@ export function createHud(h) {
   // --- Backpack hotbar: dinos you own that are not on your plot. Tap one to carry it. ---
   const bar = el('div', 'hud-hotbar', root)
   let barKey = ''
-  function refreshBar() {
+  const fresh = new Set() // uids just won: their slot pulses until you pick one up
+  function refreshBar(e) {
+    if (e?.rec) fresh.add(e.rec.uid)
+    if (S.carry != null) fresh.delete(S.carry)
+    for (const uid of fresh) if (!backpack().some((d) => d.uid === uid)) fresh.delete(uid)
     const list = backpack().sort((a, b) => incomeOf(dinoDef(b.id)) - incomeOf(dinoDef(a.id)))
-    const key = list.map((d) => d.uid).join(',') + '|' + S.carry
+    const key = list.map((d) => d.uid).join(',') + '|' + S.carry + '|' + [...fresh].join(',')
+
     if (key === barKey) return
     barKey = key
     bar.innerHTML = ''
@@ -152,7 +175,8 @@ export function createHud(h) {
     }
     groups.slice(0, 9).forEach((g, i) => {
       const def = dinoDef(g.id)
-      const b = btn(`slot ${g.carried ? 'on' : ''}`, bar, `<em>${money(incomeOf(def))}/s</em><img alt=""><small>${coarse ? '' : i + 1}</small>${g.uids.length > 1 ? `<span>x${g.uids.length}</span>` : ''}`, () => h.onHotbar(g.carried ? null : g.uids[0]))
+      const isNew = !g.carried && g.uids.some((u) => fresh.has(u))
+      const b = btn(`slot ${g.carried ? 'on' : ''} ${isNew ? 'new' : ''}`, bar, `<em>${money(incomeOf(def))}/s</em><img alt=""><small>${coarse ? '' : i + 1}</small>${g.uids.length > 1 ? `<span>x${g.uids.length}</span>` : ''}`, () => h.onHotbar(g.carried ? null : g.uids[0]))
       b.style.setProperty('--rc', rarityOf(def).color)
       b.querySelector('img').src = thumb(g.id)
       b.title = def.name

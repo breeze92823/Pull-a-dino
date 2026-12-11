@@ -9,10 +9,20 @@ export const GAME_TITLE = 'Dino Harpoon'
 // Forces the Bloxity SDK and avatar CDN to be treated as unavailable (see .env.example).
 export const DEV_MODE = import.meta.env.VITE_DEV_MODE === 'true'
 
-// Game server (../Pull-a-dino-backend, net.js). Dev: VITE_SERVER_URL_DEV or a local `npm start`;
-// production resolves the endpoint through the Bloxity SDK instead.
-export const SERVER_URL = import.meta.env.DEV ? import.meta.env.VITE_SERVER_URL_DEV || 'ws://localhost:2567' : ''
-export const NET = { retry: 2, retryMax: 30, rejoin: 1, requestTimeout: 6 } // s
+// Game server (../Pull-a-dino-backend, net.js). Local development (VITE_DEV_MODE, no SDK):
+// VITE_SERVER_URL_DEV or a local `npm start`. Everywhere else, including the dev channel's
+// `build:dev` bundle, the endpoint comes from the Boxity matchmaker (Legion.SDK.net.resolveEndpoint).
+export const SERVER_URL = import.meta.env.VITE_SERVER_URL_DEV || (DEV_MODE ? 'ws://localhost:2567' : '')
+export const NET = {
+  retry: 2, retryMax: 30, rejoin: 1, requestTimeout: 6, // s
+  saveEvery: 5, // s: cloud-save uploads at most this often
+  evictedCode: 4100, // = backend EVICTED_CLOSE_CODE
+  poseHz: 10, // presence updates per second
+  maxRemotes: 16, // other players drawn at once (nearest first)
+  remoteFade: 140, // m: further players are not drawn
+  remoteLerp: 12, // 1/s: how fast a remote eases toward its last relayed pose
+  giveUpAfter: 60, // s: stop resolving after a cold start this long (then retry slowly)
+}
 
 // --- World (metres: +X east, +Z south, +Y up) -------------------------------
 // The hub is a walled, checker-grass plaza (+Z). An orange path runs north from
@@ -197,7 +207,26 @@ export const SETTINGS = {
   camera_sensitivity: { def: '1', type: 'number', min: 0.1, max: 5 },
   show_fps: { def: 'false', type: 'bool' },
   fullscreen: { def: 'false', type: 'bool' },
+  master_volume: { def: '80', type: 'number', min: 0, max: 100 },
+  music_volume: { def: '80', type: 'number', min: 0, max: 100 },
+  enable_chat: { def: 'true', type: 'bool' },
 }
+
+// --- Boxity (bloxity.js) ----------------------------------------------------
+// Screens the ads layer knows (Legion.SDK.ads.declareScreens): the game's full-screen windows
+// are 'panel', walking the hub / throwing is 'gameplay'. No menu, lobby or results screens: the
+// game starts straight in the hub. Gameplay banners stay OFF (Boxity's default).
+export const AD_SCREENS = { panel: {}, gameplay: {} }
+// Leaderboards shown by Boxity (trophy button + game page). The server reports the scores
+// (backend boxity/reports.ts BOARDS: same ids); define() here is what shows the trophy button.
+export const LEADERBOARDS = [
+  { id: 'furthest-throw', label: 'Furthest throw (m)', order: 'desc', mode: 'best', format: 'number', reset: 'none' },
+  { id: 'rarest-pull', label: 'Rarest pull (1 in N)', order: 'desc', mode: 'best', format: 'compact', reset: 'none' },
+  { id: 'cash-earned', label: 'Cash earned', order: 'desc', mode: 'best', format: 'compact', reset: 'none' },
+  { id: 'dinos-found', label: 'Dinos found', order: 'desc', mode: 'best', format: 'number', reset: 'none' },
+]
+// Rewarded ad placements (lowercase, digits, hyphens).
+export const AD_PLACEMENTS = { wheelSpin: 'free-spin' }
 
 // The base rig, measured from player.glb: origin at the feet, 6.4 units tall at bind pose.
 export const RIG_HEIGHT = 6.4
@@ -381,11 +410,12 @@ export const DINOS = ZONE_DINOS
 // Cash per second = zones.js incomeFor(odds, zone cash): odds^ECON.incomeExp x zone cash.
 
 // --- Shop (cash only: nothing in this game costs premium currency) --------------------------
-// Harpoons: 38 tiers bought in order at the HARPOONS stand (cash only, never premium currency).
+// Harpoons: 70 tiers bought in order at the HARPOONS stand (cash only, never premium currency).
 // luck = +pct% luck (multiplier 1 + pct / 100); power = the throw-power gain multiplier.
 // Look: shaft / tip / wrap colours, card background (bg top -> bottom), tip `style`
-// (barbed | leaf | hook | star | crystal | bolt | blade | trident | bident) and an optional
-// `deco` near the tip (vines | gem | spikeball | ring | sun | wings). The ids are mirrored by
+// (barbed | leaf | hook | star | crystal | bolt | blade | trident | bident | drill | axe | scythe |
+// arrow) and an optional `deco` near the tip (vines | gem | spikeball | ring | sun | wings | horns |
+// halo | flame | orbs). The ids are mirrored by
 // the backend (Pull-a-dino-backend src/constants.ts HARPOON_IDS): keep the order in step.
 const HARPOON_TABLE = [
   // id, name, +luck %, price, shaft, tip, wrap, bg top, bg bottom, style, deco
@@ -427,6 +457,38 @@ const HARPOON_TABLE = [
   ['worldroot', 'Worldroot Spear', 31900, 2.6e24, '#2a5a2a', '#e0d0a0', '#7fff6a', '#d8ffe6', '#70e0a0', 'leaf', 'vines'],
   ['thunderbolt', 'Thunderbolt Spear', 37700, 5.7e24, '#e8e8f0', '#ffd23f', '#a0c8ff', '#fafaff', '#e0e0f0', 'bolt', 'wings'],
   ['hades', 'Hades Bident', 44500, 1.25e25, '#c8c8e0', '#5a3a8a', '#a77bff', '#dedcff', '#9a8ae0', 'bident', 'ring'],
+  ['kraken', 'Kraken Harpoon', 50000, 2.8e25, '#1a4a5a', '#5fe0d0', '#8a3ab0', '#d6fbf6', '#5ab8c0', 'hook', 'orbs'],
+  ['emerald', 'Emerald Harpoon', 56000, 6.16e25, '#2a5a3a', '#3fff8a', '#ffd23f', '#e0ffe8', '#6ae09a', 'crystal', 'gem'],
+  ['magma', 'Magma Drill', 63000, 1.36e26, '#3a1a14', '#ff6a1f', '#ffd23f', '#ffd8bc', '#ff8050', 'drill', 'flame'],
+  ['glacier', 'Glacier Lance', 71000, 2.98e26, '#e8f6ff', '#9ae8ff', '#4a8ad0', '#f4fcff', '#b8e4ff', 'arrow', 'ring'],
+  ['storm', 'Stormcaller Spear', 80000, 6.56e26, '#3a3a6a', '#c8f0ff', '#ffe040', '#e0e8ff', '#8a9ae0', 'bolt', 'orbs'],
+  ['venom', 'Venom Harpoon', 90000, 1.44e27, '#2a3a1a', '#9aff3a', '#7a2ab0', '#eaffd0', '#a0e060', 'barbed', 'horns'],
+  ['jungle', 'Jungle King Spear', 101000, 3.17e27, '#5a3a1a', '#6aff6a', '#ffb02e', '#e8ffd8', '#80d070', 'leaf', 'vines'],
+  ['pharaoh', 'Pharaoh Harpoon', 113000, 6.98e27, '#2a4ab0', '#ffd23f', '#3fd0ff', '#fff4d0', '#e8c070', 'axe', 'sun'],
+  ['viking', 'Viking Harpoon', 127000, 1.54e28, '#6a4a2a', '#d8e0ea', '#c02a2a', '#f0f0f4', '#b8a890', 'axe', 'horns'],
+  ['ninja', 'Ninja Harpoon', 142000, 3.38e28, '#1a1a24', '#c8c8d8', '#ff3a5a', '#e4e4f0', '#6a6a80', 'blade', 'ring'],
+  ['pirate', 'Pirate Harpoon', 159000, 7.44e28, '#4a2a1a', '#e8e8e8', '#ffd23f', '#ffe8c8', '#c09060', 'hook', 'spikeball'],
+  ['sakura', 'Sakura Spear', 178000, 1.64e29, '#5a2a3a', '#ffb8d8', '#ffffff', '#fff0f6', '#ffb0d0', 'leaf', 'vines'],
+  ['candy', 'Candy Harpoon', 199000, 3.6e29, '#ffffff', '#ff6ab0', '#6ad8ff', '#fff0fa', '#ffc0e8', 'arrow', 'orbs'],
+  ['toxic', 'Toxic Harpoon', 223000, 7.92e29, '#2a2a1a', '#b8ff2a', '#5a2a8a', '#f0ffc8', '#a8e040', 'drill', 'spikeball'],
+  ['reaper', 'Reaper Scythe', 250000, 1.74e30, '#1a1a1a', '#c8d0e0', '#6a2aff', '#dcd8ec', '#5a5070', 'scythe', 'horns'],
+  ['prism', 'Prism Harpoon', 280000, 3.83e30, '#f0f0ff', '#ffffff', '#ff7ad9', '#ffffff', '#d8e8ff', 'crystal', 'halo'],
+  ['inferno', 'Inferno Harpoon', 314000, 8.43e30, '#2a0a0a', '#ff3a1a', '#ffb02e', '#ffd0b8', '#ff6040', 'barbed', 'flame'],
+  ['titan', 'Titan Harpoon', 352000, 1.85e31, '#4a4a5a', '#a8b8d0', '#ffd23f', '#eef2f8', '#98a8c0', 'axe', 'gem'],
+  ['lunar', 'Lunar Harpoon', 394000, 4.08e31, '#2a2a5a', '#e8f0ff', '#a0b8ff', '#e8ecff', '#7a88d0', 'scythe', 'halo'],
+  ['solarflare', 'Solar Flare Spear', 441000, 8.98e31, '#ff8a1f', '#fff4a0', '#ff3a1a', '#fff8d0', '#ffb050', 'star', 'sun'],
+  ['abyss', 'Abyss Harpoon', 494000, 1.98e32, '#0a1a2a', '#3a8aff', '#5fffe0', '#c8e0ff', '#2a4a8a', 'hook', 'orbs'],
+  ['diamond', 'Diamond Harpoon', 553000, 4.35e32, '#c8d8f0', '#e8ffff', '#5fd0ff', '#f4ffff', '#b8f0ff', 'crystal', 'gem'],
+  ['chrono', 'Chrono Harpoon', 619000, 9.56e32, '#5a4a2a', '#ffd23f', '#3ab0b0', '#fff6dc', '#d8c080', 'drill', 'ring'],
+  ['cyber', 'Cyber Harpoon', 693000, 2.1e33, '#1a1a2a', '#3afff0', '#ff3ad8', '#d8fffc', '#4ac0d0', 'arrow', 'ring'],
+  ['plasma', 'Plasma Lance', 776000, 4.63e33, '#2a1a4a', '#ff5aff', '#5ad8ff', '#fad0ff', '#b060f0', 'bolt', 'orbs'],
+  ['demon', 'Demon Harpoon', 869000, 1.02e34, '#2a0a14', '#ff2a3a', '#1a1a1a', '#ffc8cc', '#c03040', 'scythe', 'horns'],
+  ['archangel', 'Archangel Spear', 973000, 2.24e34, '#ffffff', '#fff0a0', '#ffd23f', '#fffef4', '#fff0c8', 'leaf', 'halo'],
+  ['quasar', 'Quasar Harpoon', 1090000, 4.93e34, '#1a1a3a', '#ffffff', '#5fd0ff', '#d8e8ff', '#4a5ac0', 'star', 'ring'],
+  ['leviathan', 'Leviathan Trident', 1220000, 1.08e35, '#0a3a4a', '#5fffd0', '#ffd23f', '#d0fff4', '#3ab0a0', 'trident', 'orbs'],
+  ['starforge', 'Starforge Spear', 1370000, 2.38e35, '#3a2a1a', '#ffe066', '#ff6a1f', '#fff0c8', '#f0a040', 'drill', 'flame'],
+  ['primordial', 'Primordial Bident', 1530000, 5.25e35, '#2a3a1a', '#c0ff6a', '#ffb02e', '#ecffd8', '#90c060', 'bident', 'vines'],
+  ['omniverse', 'Omniverse Harpoon', 1720000, 1.15e36, '#2a1a4a', '#ffffff', '#ff7ad9', '#f8e8ff', '#a080ff', 'star', 'halo'],
 ]
 export const HARPOONS = HARPOON_TABLE.map(([id, name, pct, price, shaft, tip, wrap, bgTop, bgBottom, style, deco = ''], i) => ({
   id, name, tier: i + 1, pct, shaft, tip, wrap, style, deco,
@@ -489,6 +551,8 @@ export const DAILY = [
   { day: 7, icon: '🦖', name: 'EXOTIC!', sub: 'a guaranteed EXOTIC dino!', kind: 'exotic' },
 ]
 export const NEXT_THROW_LUCK = 100 // the "100x luck on your next throw" prize
+// Dino Index: every zone whose whole pool you have found adds this much to all cash income.
+export const INDEX_ZONE_BONUS = 0.1
 export const BEGINNER = { minutes: 15, luck: 2 }
 export const GIFT = { every: 300, potionMinutes: 3, potionLuck: 2 } // s between free gifts
 export const CHEST = { every: 7200, min: 5000, secs: 900 } // early open = max(min, income * secs)
