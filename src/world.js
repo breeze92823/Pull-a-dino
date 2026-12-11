@@ -10,6 +10,7 @@ import {
   BoxGeometry,
   CanvasTexture,
   CircleGeometry,
+  ConeGeometry,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -465,12 +466,16 @@ export function buildWorld(scene) {
     screenMesh.position.set(px, 3.3, pz)
     scene.add(screenMesh)
     const info = { index: idx, center: { x: p.x, z: p.z }, podium: { screen, tex: st }, sign: { board, tex: bt }, slots: [], owner: null, nameTag: null }
-    // Dino spots: a 5 x 2 grid in the open middle of the plot, filled from the centre out.
-    for (let i = 0; i < 10; i++) {
+    // Dino spots: a 5 x 3 grid in the open middle of the plot (PENS.max = 15), filled from the
+    // centre out: the middle row first, then the back row, then the front one. Plot upgrade
+    // levels open them one by one.
+    for (let i = 0; i < 15; i++) {
       const col = [2, 1, 3, 0, 4][i % 5]
-      const row = Math.floor(i / 5)
-      info.slots.push({ x: x0 + 11 + col * 3, z: p.z - 1 + row * 6 })
+      const row = [1, 2, 0][Math.floor(i / 5)]
+      info.slots.push({ x: x0 + 8.5 + col * 3, z: p.z - 4.5 + row * 5 })
     }
+    // The plot upgrade pad, outside the fence on the other side of the gate from the bench.
+    info.upgrade = { x: x1 + 4.5, z: p.z - 6.5 }
     // The bench spot (the round pad on the slab) and the gold plate that unlocks it.
     info.bench = { x: x1 + 4.8, z: p.z + 6.8 }
     info.plate = { x: x1 + 9, z: p.z + 5.6 }
@@ -487,6 +492,7 @@ export function buildWorld(scene) {
     plotInfo.plate = { ...first.plate }
     plotInfo.rect = { ...first.rect }
     plotInfo.entrance = { ...first.entrance }
+    plotInfo.upgrade = { ...first.upgrade }
     plotInfo.center = { ...first.center }
     const tag = label('YOUR PLOT', 1.1, { color: '#7dff7a', outline: '#0b3a10' })
     tag.position.set(first.center.x, 7, first.center.z)
@@ -643,6 +649,49 @@ export function buildWorld(scene) {
     title.position.add(g.position)
     Object.assign(entry, { tx: fx, tz: fz, radius: 2.4, ring })
     stations.push(entry)
+  }
+
+  // Plot upgrade pad (yours only; it moves with setMyPlot): a green pad with a big up arrow
+  // and a dashed ring that opens the PLOT UPGRADE window.
+  const plotUp = { id: 'plot', title: 'UPGRADE PLOT', radius: 2.4, tx: 0, tz: 0 }
+  {
+    const g = new Group()
+    put(g, new CylinderGeometry(2.6, 2.8, 0.3, 28), M('#2f9e3a'), 0, 0.15, 0)
+    put(g, new CylinderGeometry(2.6, 2.6, 0.08, 28), M('#7dff6a', { emissive: '#2fbf3a', emissiveIntensity: 0.35 }), 0, 0.32, 0)
+    const ring = new Group()
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2
+      const d = new Mesh(new BoxGeometry(0.7, 0.06, 0.24), M('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.3 }))
+      d.position.set(Math.cos(a) * 2.2, 0.4, Math.sin(a) * 2.2)
+      d.rotation.y = -a + Math.PI / 2
+      ring.add(d)
+    }
+    g.add(ring)
+    // A floating, bobbing up arrow.
+    const arrowUp = new Group()
+    const arrowMat = M('#7dff6a', { emissive: '#3fdf3a', emissiveIntensity: 0.5 })
+    arrowUp.add(new Mesh(new ConeGeometry(0.9, 1.2, 4), arrowMat))
+    const shaft = new Mesh(new BoxGeometry(0.6, 1.1, 0.6), arrowMat)
+    shaft.position.y = -1.1
+    arrowUp.add(shaft)
+    arrowUp.children[0].rotation.y = Math.PI / 4
+    g.add(arrowUp)
+    const title = label('UPGRADE PLOT', 0.9, { color: '#7dff6a', outline: '#0b3a10' })
+    title.position.y = 4.6
+    g.add(title)
+    scene.add(g)
+    animated.push((dt, t) => {
+      ring.rotation.y += dt * 0.6
+      arrowUp.position.y = 2.6 + Math.sin(t * 2.4) * 0.3
+      arrowUp.rotation.y += dt * 1.2
+    })
+    plotUp.place = (pos) => {
+      g.position.set(pos.x, 0, pos.z)
+      plotUp.tx = pos.x
+      plotUp.tz = pos.z
+    }
+    plotUp.place(plotInfo.upgrade)
+    stations.push(plotUp)
   }
 
   // --- Statues, title sign, records boards ------------------------------------------------
@@ -1090,6 +1139,8 @@ export function buildWorld(scene) {
       Object.assign(plotInfo.plate, next.plate)
       Object.assign(plotInfo.rect, next.rect)
       Object.assign(plotInfo.entrance, next.entrance)
+      Object.assign(plotInfo.upgrade, next.upgrade)
+      plotUp.place(next.upgrade)
       Object.assign(plotInfo.center, next.center)
       plotInfo.podium = next.podium
       plotInfo.tag.position.set(next.center.x, 7, next.center.z)

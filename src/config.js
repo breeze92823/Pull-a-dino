@@ -523,7 +523,9 @@ export const OFFERS = [
   { id: 'rainbow', name: 'RAINBOW BOARD', sub: 'x10 luck', luck: 10, min: 900, secs: 90, color: '#4fb6ff' },
 ]
 export const AUTO_PRICE = 75000 // permanent auto-throw
-export const PENS = { start: 3, max: 10, price: 2500, growth: 2.6 } // plot slot n costs price * growth^(n - start)
+// Plot upgrade: level 1 holds `start` dinos, every level adds one spot up to `max` (the 5 x 3
+// grid in world.js). Level L -> L+1 costs price * growth^(L - 1), cash only.
+export const PENS = { start: 3, max: 15, price: 2500, growth: 2.6 }
 export const SELL_SECS = 45 // a dino sells for this many seconds of its income
 // Trails (cosmetic + luck), bought at the Trails stand.
 export const TRAILS = [

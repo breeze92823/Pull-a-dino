@@ -32,7 +32,7 @@ cash ($) price here.
 - **Roll**: from rarest to commonest, a dino with odds 1 in N wins with probability luck / N; the commonest is the fallback.
 - **Income**: each dino earns cash per second (about 0.38 x N x zone multiplier). The best ones stand in the camp pens and pay out.
 - **Super Throw**: every throw adds 1/15; a full bar makes the next throw golden (x3 luck, +40% distance).
-- **Shop** (cash): harpoons (power gain, luck, trail colour), extra pen slots, AUTO throw.
+- **Shop** (cash): harpoons (power gain, luck, trail colour), plot upgrade levels (more dino spots, also from the pad outside your plot), AUTO throw.
 - **Eggs** (cash): one per zone, hatch with the same reveal.
 - **Gifts**: a free gift on a playtime timer; a chest every 2 h (or opened early for cash).
 - **Index**: every dino per zone, silhouette and odds until found.

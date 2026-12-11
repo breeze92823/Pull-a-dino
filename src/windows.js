@@ -1,7 +1,7 @@
 // Menu windows: one modal shell, one builder per window. Every price is cash.
 import './windows.css'
 import { AD_PLACEMENTS, AUTO_PRICE, CHEST, DAILY, DEFAULT_GRAPHICS, DINOS, EGG_DELETE_MAX, EGG_LUCKY, EGG_PERKS, EGG_TYPES, GIFT, HARPOONS, INDEX_ZONE_BONUS, NEXT_THROW_LUCK, PENS, RARITIES, THROW, TRAILS, WHEEL, ZONES } from './config.js'
-import { S, remote, addBoost, addMoney, addNextLuck, claimDaily, comma, dailyStatus, dinoDef, secsToTomorrow, wheelSecs, emit, income, nextHarpoon, incomeOf, money, plotDinos, priceFor, rarityOf, sellDino, sellPrice, short, slotPrice, spend, zonesComplete } from './state.js'
+import { S, remote, addBoost, addMoney, addNextLuck, claimDaily, comma, dailyStatus, dinoDef, secsToTomorrow, wheelSecs, emit, income, nextHarpoon, incomeOf, money, plotDinos, priceFor, rarityOf, sellDino, sellPrice, short, slotPrice, spend, zonesComplete, PLOT_MAX_LEVEL, plotLevel, slotsAt, upgradePlot } from './state.js'
 import { thumb } from './dinos.js'
 import { buyPerk, eggChances, eggLuck, eggPerk, eggPrice, eggType, eggUnlocked, luckyLeft, maxHatch, zoneHatched } from './eggs.js'
 import { chanceText } from './hatch.js'
@@ -235,16 +235,9 @@ export function createWindows(deps) {
     el('div', 'win-sec', body, 'UPGRADES')
     const up = el('div', 'win-list', body)
     const slotRow = el('div', 'row', up)
-    el('div', 'swatch', slotRow, '🏡').style.background = '#ffb02e'
-    el('div', 'info', slotRow, `<b>Plot Space</b><span>${S.slots}/${PENS.max} dinos earn cash in your plot</span>`)
-    btn('buy', slotRow, S.slots >= PENS.max ? 'MAX' : money(slotPrice()), (b) => {
-      if (S.slots >= PENS.max) return
-      if (!spend(slotPrice())) return shakeEl(b)
-      S.slots++
-      sfx.purchase()
-      emit('dinos', {})
-      shop()
-    })
+    el('div', 'swatch', slotRow, '🏡').style.background = '#7dff6a'
+    el('div', 'info', slotRow, `<b>Plot Upgrade <small>Lv ${plotLevel()}/${PLOT_MAX_LEVEL}</small></b><span>${S.slots}/${PENS.max} dinos earn cash in your plot</span>`)
+    btn('buy', slotRow, 'OPEN', () => plot())
     const autoRow = el('div', 'row', up)
     el('div', 'swatch', autoRow, '🎯').style.background = '#ff6a8a'
     el('div', 'info', autoRow, '<b>Auto Throw</b><span>Throws, stops the slider and pulls for you</span>')
@@ -256,6 +249,42 @@ export function createWindows(deps) {
       emit('shop')
       shop()
     })
+  }
+
+  // --- Plot upgrade (the green pad outside your plot, or SHOP > Plot Upgrade) ---
+  // Every level opens one more spot for a dino that earns cash. Cash only.
+  function plot() {
+    frame('plot', 'PLOT UPGRADE', '#3fbf3a')
+    const lv = plotLevel()
+    const maxed = lv >= PLOT_MAX_LEVEL
+    const top = el('div', 'pu-top', body)
+    el('div', 'pu-badge', top, `<small>LEVEL</small><b>${lv}</b><small>of ${PLOT_MAX_LEVEL}</small>`)
+    el('div', 'pu-cap', top, maxed
+      ? `<b>${S.slots} dino spots</b><span>Your plot is fully upgraded!</span>`
+      : `<b>${slotsAt(lv)} <i>➜</i> ${slotsAt(lv + 1)} dino spots</b><span>Level ${lv + 1} opens one more spot. Every placed dino earns cash each second.</span>`)
+    const track = el('div', 'pu-track', body)
+    for (let L = 1; L <= PLOT_MAX_LEVEL; L++) {
+      const pip = el('div', `pu-pip${L <= lv ? ' on' : ''}${L === lv + 1 ? ' next' : ''}`, track, `<b>${L}</b><small>${slotsAt(L)}🦖</small>`)
+      pip.title = `Level ${L}: ${slotsAt(L)} dinos`
+    }
+    el('div', 'pu-stat', body, `🏡 ${plotDinos().length}/${S.slots} spots used • earning <b>${money(income())}/s</b>`)
+    const price = maxed ? 0 : slotPrice()
+    const b = btn(`buy big ${maxed ? 'eq' : ''}`, body, maxed ? 'MAX LEVEL' : `UPGRADE TO LV ${lv + 1} • ${money(price)}`, (b) => {
+      if (maxed) return
+      if (!upgradePlot()) return shakeEl(b)
+      sfx.purchase()
+      plot()
+    })
+    if (!maxed) {
+      const need = el('div', 'pu-need', body)
+      const sync = () => {
+        const lack = price - S.money
+        b.classList.toggle('poor', lack > 0)
+        need.textContent = lack > 0 ? `Need ${money(lack)} more` : ''
+      }
+      sync()
+      live.push(sync)
+    }
   }
 
   // --- Trails ---
@@ -864,7 +893,7 @@ export function createWindows(deps) {
     })
   }
 
-  const builders = { index, shop, harpoons, trails, wheel, daily, sell, eggs, dinos, gifts, settings }
+  const builders = { index, shop, plot, harpoons, trails, wheel, daily, sell, eggs, dinos, gifts, settings }
   const api = {
     open(name) {
       if (current === name) return api.close()

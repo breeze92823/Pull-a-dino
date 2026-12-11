@@ -786,3 +786,32 @@
 .eg-del { display: flex; gap: 8px; flex-wrap: wrap; }
 .eg-chip { min-height: 44px; padding: 6px 14px; border-radius: 14px; border: 3px solid #10233f; background: #fff; color: color-mix(in srgb, var(--rc) 60%, black); font: inherit; font-size: 14px; cursor: pointer; }
 .eg-chip.on { background: var(--rc); color: #fff; text-shadow: 0 2px 0 #10233f; }
+
+/* --- Plot upgrade window --- */
+.pu-top { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.pu-badge {
+  flex: none; width: clamp(76px, 22vw, 96px); aspect-ratio: 1; border-radius: 22px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: linear-gradient(#9bff7a, #2fbf3a); border: 4px solid #10233f; color: #fff;
+  text-shadow: 0 2px 0 #0b3a10; line-height: 1;
+}
+.pu-badge b { font-size: clamp(30px, 9vw, 40px); }
+.pu-badge small { font-size: 12px; font-weight: 700; }
+.pu-cap { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pu-cap b { font-size: clamp(17px, 4.6vw, 22px); }
+.pu-cap b i { font-style: normal; color: #2fbf3a; }
+.pu-cap span { font-size: 13px; color: #4a5a7a; font-weight: 600; }
+.pu-track { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; margin: 6px 0 10px; }
+.pu-pip {
+  min-height: 48px; border-radius: 12px; border: 3px solid #10233f; background: #dfe6f2; color: #7a88a4;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1;
+}
+.pu-pip b { font-size: 16px; }
+.pu-pip small { font-size: 11px; font-weight: 700; }
+.pu-pip.on { background: linear-gradient(#9bff7a, #3fcf4a); color: #fff; text-shadow: 0 1px 0 #0b3a10; }
+.pu-pip.next { background: #fff6c8; color: #7a4a00; border-style: dashed; animation: pu-pulse 1.2s ease-in-out infinite; }
+@keyframes pu-pulse { 50% { transform: scale(1.08); } }
+.pu-stat { text-align: center; font-size: 14px; font-weight: 700; color: #4a5a7a; }
+.pu-stat b { color: #2fbf3a; }
+.buy.poor { background: linear-gradient(#a9afb8, #646a74) !important; }
+.pu-need { text-align: center; font-size: 13px; font-weight: 700; color: #d23a3a; min-height: 1.2em; }

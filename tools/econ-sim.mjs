@@ -26,7 +26,7 @@ const NZ = 30
 const TARGET = (n) => 20 * (Math.pow(1.1, n) - 1) * 60 // s to reach zone index n
 const harpTarget = (i) => TARGET((29 * i) / (HARP_PCT.length - 1))
 const trailTarget = (i) => TARGET([0, 4, 10, 16, 22, 27][i] ?? 28)
-const PENS = { start: 3, max: 10, price: 2500, growth: 2.6 }
+const PENS = { start: 3, max: 15, price: 2500, growth: 2.6 }
 const BEGINNER = 15 * 60
 const REACH = (n) => 1.15 + (0.95 * n) / 29 // thresholds sit above the plain power curve (super throws and range boosts reach a zone first); less so early on
 

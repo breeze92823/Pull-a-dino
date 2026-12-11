@@ -238,6 +238,17 @@ export function baseIncome() {
 export const income = () => baseIncome() * knobs.coinsMultiplier
 export const priceFor = (min, secs) => Math.max(min, Math.round(baseIncome() * secs))
 export const slotPrice = () => Math.round(PENS.price * Math.pow(PENS.growth, S.slots - PENS.start))
+// Plot upgrade levels: level 1 = PENS.start spots, +1 spot per level (S.slots is what is saved).
+export const PLOT_MAX_LEVEL = PENS.max - PENS.start + 1
+export const plotLevel = () => S.slots - PENS.start + 1
+export const slotsAt = (level) => PENS.start + level - 1
+// Buys the next plot level with cash. false = maxed or not enough money.
+export function upgradePlot() {
+  if (S.slots >= PENS.max || !spend(slotPrice())) return false
+  S.slots++
+  emit('dinos', { upgraded: plotLevel() })
+  return true
+}
 export const sellPrice = (def) => Math.max(5, Math.round(incomeOf(def) * SELL_SECS))
 
 // autoPlace: drop it on a free plot spot if there is one (after the tutorial).

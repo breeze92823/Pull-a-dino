@@ -389,8 +389,13 @@ body.cine .touch-root { display: none !important; }
   75% { opacity: 1; }
   100% { opacity: 0; transform: translate(-50%, -80%) scale(1); }
 }
-.hud-powerpop { left: 64%; top: 22dvh; font-size: max(20px, calc(var(--u) * 4.2)); color: #6cc8ff; }
-.hud-powerpop.go { animation: hud-inc 1.4s ease-out; }
+.hud-powerpop { top: calc(62dvh + max(34px, calc(var(--u) * 8)) * 0.85); font-size: max(20px, calc(var(--u) * 4.2)); color: #6cc8ff; }
+.hud-powerpop.go { animation: hud-powerpop 1.4s ease-out; }
+@keyframes hud-powerpop {
+  0% { opacity: 0; transform: translate(-50%, -10%); }
+  20% { opacity: 1; transform: translate(-50%, -50%); }
+  100% { opacity: 0; transform: translate(-50%, -110%); }
+}
 
 /* --- Flight --- */
 .hud-flight {
@@ -408,31 +413,37 @@ body.cine .touch-root { display: none !important; }
 .hud-flight .luck span { font-size: max(16px, calc(var(--u) * 3.2)); }
 .hud-flight .zone {
   margin-top: 0.2em;
-  width: 100%;
+  /* Hugs the text (with faded ends) so it never runs under the zone ladder. */
+  max-width: 92vw;
+  box-sizing: border-box;
+  padding: 0 1.6em;
   display: flex;
   justify-content: center;
   align-items: center;
   gap: 0.4em;
-  background: linear-gradient(90deg, transparent, rgba(60, 140, 60, 0.6) 25%, rgba(60, 140, 60, 0.6) 75%, transparent);
+  background: linear-gradient(90deg, transparent, rgba(60, 140, 60, 0.6) 1.6em, rgba(60, 140, 60, 0.6) calc(100% - 1.6em), transparent);
   font-size: max(30px, calc(var(--u) * 7));
+  white-space: nowrap;
 }
 .hud-flight .zone i { width: 0.85em; height: 0.85em; border-radius: 0.12em; border: 2px solid rgba(0, 0, 0, 0.3); }
 .hud-flight .dist { font-size: max(18px, calc(var(--u) * 4)); }
 .hud-ladder {
+  /* Bottom left, above the power stat, short enough to stay below Boxity's chat feed. */
+  --rs: max(28px, calc(var(--u) * 5)); /* rung square */
   position: absolute;
   left: calc(env(safe-area-inset-left) + 1.6vw);
-  top: 26dvh;
+  bottom: calc(env(safe-area-inset-bottom) + 1.4dvh + max(28px, calc(var(--u) * 6.4)) + 3dvh);
   display: none;
   flex-direction: column;
-  gap: calc(var(--u) * 2.4);
+  gap: max(6px, calc(var(--u) * 1.6));
   font-size: max(12px, calc(var(--u) * 2.6));
 }
 .hud[data-mode='flight'] .hud-ladder { display: flex; }
 .hud-ladder .track {
   position: absolute;
-  left: calc(max(34px, calc(var(--u) * 6)) / 2 - 0.3em);
-  top: 1em;
-  bottom: -14dvh;
+  left: calc(var(--rs) / 2 - 0.3em);
+  top: calc(var(--rs) / 2);
+  bottom: calc(var(--rs) / 2);
   width: 0.6em;
   border-radius: 1em;
   background: #2b2a3a;
@@ -443,19 +454,19 @@ body.cine .touch-root { display: none !important; }
   z-index: -1;
 }
 .hud-ladder .track div { width: 100%; background: linear-gradient(#ffd23f, #ff8a1e); transition: height 0.15s linear; border-radius: 1em; }
-.rung { display: flex; align-items: center; gap: 0.5em; transition: transform 0.25s; transform-origin: left center; }
-.rung i { width: max(34px, calc(var(--u) * 6)); height: max(34px, calc(var(--u) * 6)); border-radius: 0.5em; border: 3px solid #fff; box-shadow: 0 3px 0 rgba(0, 0, 0, 0.3); }
+.rung { display: flex; align-items: center; gap: 0.5em; transition: transform 0.25s; transform-origin: left center; white-space: nowrap; }
+.rung i { flex: none; width: var(--rs); height: var(--rs); border-radius: 0.5em; border: 3px solid #fff; box-shadow: 0 3px 0 rgba(0, 0, 0, 0.3); box-sizing: border-box; }
 .rung .tiers { display: none; gap: 3px; }
 .rung .tiers span { padding: 0.05em 0.6em; border-radius: 0.5em; background: #1e2433; border: 2px solid #10233f; font-size: 0.8em; }
 .rung .tiers span.on { background: linear-gradient(#7dff6a, #2fbf3a); }
-.rung.cur { transform: scale(1.35); }
+.rung.cur { transform: scale(1.25); }
 .rung.far { display: none; }
 .rung.cur .tiers { display: flex; }
 .rung.cur i { border-color: #7dff6a; }
 
 .hud-zonebanner {
   position: absolute;
-  top: 34dvh;
+  top: 47dvh;
   left: 50%;
   transform: translateX(-50%);
   font-size: max(30px, calc(var(--u) * 7));
@@ -943,7 +954,7 @@ body.touch-ui .hud-hotbar { bottom: calc(env(safe-area-inset-bottom) + 12px); ma
   .hud[data-mode='aim'] .hud-br { opacity: 0; pointer-events: none; }
   .hud[data-mode='aim'] .hud-br * { pointer-events: none; }
   .hud-rating { font-size: 28px; }
-  .hud-powerpop { left: 50%; top: calc(var(--below-chat) - 4px); font-size: 16px; }
+  .hud-powerpop { top: calc(62dvh + 26px); font-size: 16px; }
 
   /* Flight: smaller readout under the toolbar, thin ladder on the left. */
   .hud-flight { top: var(--top); }
@@ -951,9 +962,8 @@ body.touch-ui .hud-hotbar { bottom: calc(env(safe-area-inset-bottom) + 12px); ma
   .hud-flight .luck span { font-size: 12px; }
   .hud-flight .zone { font-size: 18px; }
   .hud-flight .dist { font-size: 13px; }
-  .hud-ladder { left: var(--edge-l); top: calc(var(--below-chat) + 10px); gap: 10px; font-size: 9px; }
-  .hud-ladder .track { left: calc(13px - 0.3em); }
-  .rung i { width: 26px; height: 26px; border-width: 2px; border-radius: 0.4em; }
+  .hud-ladder { --rs: 28px; left: var(--edge-l); top: calc(var(--below-chat) + 10px); bottom: auto; gap: 10px; font-size: 11px; }
+  .rung i { border-width: 2px; border-radius: 0.4em; }
   .rung.cur { transform: scale(1.2); }
 
   .hud-zonebanner { font-size: 24px; top: 38dvh; }
@@ -980,4 +990,30 @@ body.touch-ui .hud-hotbar { bottom: calc(env(safe-area-inset-bottom) + 12px); ma
   .hud-lift .lvl { height: 26px; border-width: 2px; }
   .hud-lift .lvl b, .hud-lift .lvl span { font-size: 1.3em; }
   .hud-lift .x2 { width: 72px; font-size: 15px; border-width: 3px !important; }
+}
+
+/* Short landscape (phones on their side): Boxity's chat feed fills the left, so the zone
+   ladder moves to the right edge (mirrored) and the flight readout shrinks. */
+@media (min-aspect-ratio: 1/1) and (max-height: 500px) {
+  .hud-flight .luck b { font-size: 34px; }
+  .hud-flight .luck span { font-size: 12px; }
+  .hud-flight .zone { font-size: 24px; }
+  .hud-flight .dist { font-size: 15px; }
+  .hud-ladder {
+    --rs: 26px;
+    left: auto;
+    right: calc(env(safe-area-inset-right) + 12px);
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+    align-items: flex-end;
+    gap: 8px;
+    font-size: 10px;
+  }
+  .hud-ladder .track { left: auto; right: calc(var(--rs) / 2 - 0.3em); }
+  .hud-ladder .rung { flex-direction: row-reverse; transform-origin: right center; }
+  .hud-ladder .rung i { border-width: 2px; border-radius: 0.4em; }
+  .hud-rating { font-size: 30px; }
+  .hud-powerpop { top: calc(62dvh + 28px); font-size: 16px; }
+  .hud-zonebanner { font-size: 24px; }
 }
