@@ -225,6 +225,56 @@ export function pickUp(uid) {
   emit('dinos', { picked: d })
   return true
 }
+// DINOS window: manage the plot without walking there.
+export function removeFromPlot(uid) {
+  const d = dinoByUid(uid)
+  if (!d || d.slot == null) return false
+  d.slot = null
+  emit('dinos', { removed: d })
+  return true
+}
+const earnOf = (d) => incomeOf(dinoDef(d.id))
+// The placed dino that earns least (null = plot empty).
+export const worstPlaced = () => plotDinos().reduce((w, d) => (!w || earnOf(d) < earnOf(w) ? d : w), null)
+// Sets a backpack dino down on a free spot; on a full plot it takes the spot of the
+// worst-earning placed dino if it earns more. false = nothing changed.
+export function addToPlot(uid) {
+  const d = dinoByUid(uid)
+  if (!d || d.slot != null) return false
+  const free = freeSlot()
+  if (free >= 0) return placeDino(uid, free)
+  const worst = worstPlaced()
+  if (!worst || earnOf(worst) >= earnOf(d)) return false
+  const slot = worst.slot
+  worst.slot = null
+  return placeDino(uid, slot)
+}
+// Fills the plot with the best earners you own; ones already placed keep their spot.
+// Returns how many dinos moved.
+export function placeBest() {
+  const best = [...S.dinos].sort((a, b) => earnOf(b) - earnOf(a)).slice(0, S.slots)
+  const want = new Set(best.map((d) => d.uid))
+  let moved = 0
+  for (const d of plotDinos()) if (!want.has(d.uid)) (d.slot = null), moved++
+  const used = new Set(plotDinos().map((d) => d.slot))
+  let k = 0
+  for (const d of best) {
+    if (d.slot != null) continue
+    while (used.has(k)) k++
+    d.slot = k
+    used.add(k)
+    moved++
+  }
+  if (S.dinos.some((d) => d.uid === S.carry && d.slot != null)) S.carry = null
+  if (moved) emit('dinos', {})
+  return moved
+}
+export function clearPlot() {
+  const list = plotDinos()
+  for (const d of list) d.slot = null
+  if (list.length) emit('dinos', {})
+  return list.length
+}
 export function setCarry(uid) {
   S.carry = uid
   emit('carry')

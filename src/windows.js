@@ -1,7 +1,7 @@
 // Menu windows: one modal shell, one builder per window. Every price is cash.
 import './windows.css'
 import { AD_PLACEMENTS, AUTO_PRICE, CHEST, DAILY, DEFAULT_GRAPHICS, DINOS, EGG_DELETE_MAX, EGG_LUCKY, EGG_PERKS, EGG_TYPES, GIFT, HARPOONS, INDEX_ZONE_BONUS, NEXT_THROW_LUCK, PENS, RARITIES, THROW, TRAILS, WHEEL, ZONES } from './config.js'
-import { S, remote, addBoost, addMoney, addNextLuck, claimDaily, comma, dailyStatus, dinoDef, secsToTomorrow, wheelSecs, emit, income, nextHarpoon, incomeOf, money, plotDinos, priceFor, rarityOf, sellDino, sellPrice, short, slotPrice, spend, zonesComplete, PLOT_MAX_LEVEL, plotLevel, slotsAt, upgradePlot } from './state.js'
+import { S, remote, addBoost, addMoney, addNextLuck, claimDaily, comma, dailyStatus, dinoDef, secsToTomorrow, wheelSecs, emit, income, nextHarpoon, incomeOf, money, plotDinos, priceFor, rarityOf, sellDino, sellPrice, short, slotPrice, spend, zonesComplete, PLOT_MAX_LEVEL, plotLevel, slotsAt, upgradePlot, addToPlot, clearPlot, placeBest, removeFromPlot, worstPlaced } from './state.js'
 import { thumb } from './dinos.js'
 import { buyPerk, eggChances, eggLuck, eggPerk, eggPrice, eggType, eggUnlocked, luckyLeft, maxHatch, zoneHatched } from './eggs.js'
 import { chanceText } from './hatch.js'
@@ -784,25 +784,52 @@ export function createWindows(deps) {
   }
 
   // --- Dinos (inventory) ---
+  // Your dinos, best earners first. Each card adds it to the plot or takes it off; on a full
+  // plot ADD becomes SWAP (replaces your worst earner). PLACE BEST fills the plot with the top
+  // earners. The tutorial's first dino is set down by walking to the plot, so these wait.
   function dinos() {
+    const scroll = current === 'dinos' ? body.scrollTop : 0
     frame('dinos', 'YOUR DINOS', '#3fbf6a')
     const inPlot = plotDinos()
     const keep = new Set(inPlot.map((d) => d.uid))
-    el('div', 'win-row-top', body, `<span>🏡 Plot: ${inPlot.length}/${S.slots} • earning <b style="color:#7dff6a">${money(income())}/s</b></span><span>${S.dinos.length} dinos</span>`)
+    const tut = S.tutorial === 1
+    const top = el('div', 'win-row-top', body, `<span>🏡 Plot: ${inPlot.length}/${S.slots} • earning <b style="color:#7dff6a">${money(income())}/s</b></span><span>${S.dinos.length} dinos</span>`)
+    const acts = el('div', 'dn-acts', top)
+    const redo = () => {
+      sfx.pickUp?.()
+      dinos()
+    }
+    btn('buy', acts, '⭐ PLACE BEST', (b) => (tut || !placeBest() ? shakeEl(b) : redo()))
+    btn('buy own', acts, 'REMOVE ALL', (b) => (!clearPlot() ? shakeEl(b) : redo()))
+    btn('buy own', acts, '🏡 UPGRADE', () => plot())
+    if (tut) el('div', 'dn-note', body, 'Carry your first dino to your plot and set it down!')
     const grid = el('div', 'win-grid', body)
     if (!S.dinos.length) el('div', 'empty', grid, 'No dinos yet. Throw your harpoon into the mud!')
-    const sorted = [...S.dinos].sort((a, b) => dinoDef(b.id).odds - dinoDef(a.id).odds)
+    const full = inPlot.length >= S.slots
+    const worst = worstPlaced()
+    const worstInc = worst ? incomeOf(dinoDef(worst.id)) : 0
+    const sorted = [...S.dinos].sort((a, b) => incomeOf(dinoDef(b.id)) - incomeOf(dinoDef(a.id)) || (keep.has(b.uid) ? 1 : 0) - (keep.has(a.uid) ? 1 : 0))
     for (const d of sorted.slice(0, 120)) {
       const def = dinoDef(d.id)
       const r = rarityOf(def)
-      const card = el('div', `card ${keep.has(d.uid) ? 'plot' : ''}`, grid)
+      const placed = keep.has(d.uid)
+      const card = el('div', `card ${placed ? 'plot' : ''}`, grid)
       card.style.setProperty('--rc', r.color)
       el('img', '', card).src = thumb(d.id)
       el('b', '', card, def.name)
       el('span', 'odds', card, `${money(incomeOf(def))}/s`)
       el('span', 'rar', card, r.name)
-      if (keep.has(d.uid)) el('span', 'count', card, '🏡')
+      if (placed) {
+        el('span', 'count', card, '🏡')
+        btn('buy dn-btn own', card, 'REMOVE', (b) => (removeFromPlot(d.uid) ? redo() : shakeEl(b)))
+      } else {
+        const better = !full || incomeOf(def) > worstInc
+        const label = !full ? 'ADD' : better ? 'SWAP' : 'FULL'
+        const b = btn(`buy dn-btn ${better && !tut ? '' : 'poor'}`, card, label, (b) => (!tut && addToPlot(d.uid) ? redo() : shakeEl(b)))
+        if (full && better) b.title = `Replaces ${dinoDef(worst.id).name} (${money(worstInc)}/s)`
+      }
     }
+    body.scrollTop = scroll
   }
 
   // --- Gifts + chest ---

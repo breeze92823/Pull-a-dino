@@ -815,3 +815,9 @@
 .pu-stat b { color: #2fbf3a; }
 .buy.poor { background: linear-gradient(#a9afb8, #646a74) !important; }
 .pu-need { text-align: center; font-size: 13px; font-weight: 700; color: #d23a3a; min-height: 1.2em; }
+
+/* --- Dinos window: plot management --- */
+.dn-acts { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.dn-acts .buy { flex: 1 1 110px; min-height: 44px; font-size: 14px; }
+.dn-note { text-align: center; font-weight: 700; color: #d27a00; margin-bottom: 8px; }
+.card .dn-btn { margin-top: 6px; width: 100%; min-height: 40px; padding: 6px 4px; font-size: 14px; }
