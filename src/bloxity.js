@@ -2,7 +2,7 @@
 // here may throw when the SDK is missing: a blocked sdk.bloxity.io leaves the
 // game fully playable on the default avatar and keyboard controls.
 // Docs: https://docs.bloxity.io/#html5
-import { AD_SCREENS, GAME_SLUG, GAME_TITLE, LEADERBOARDS, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
+import { AD_POSITIONS, AD_SCREENS, AD_SIDE_SIZE, GAME_SLUG, GAME_TITLE, LEADERBOARDS, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
 
 export function sdk() {
   if (DEV_MODE) return null
@@ -192,6 +192,7 @@ export function init() {
       SDK.player.onEvent((event, data) => {
         if (event === 'respawn_request') emit(respawnListeners)
         else if (event === 'play_emote' && typeof data === 'string') emit(emoteListeners, data)
+        else if (event === 'stop_emote') emit(emoteListeners, null) // took the emote off in the picker
       }),
     )
 
@@ -494,7 +495,7 @@ export async function getCharacterFor(equipped) {
 }
 
 // --- Emotes / chat ------------------------------------------------------
-// fn(emoteId) when the player picks an emote in Boxity's picker.
+// fn(emoteId) when the player picks an emote in Boxity's picker, fn(null) when they take it off.
 export const onEmote = (fn) => (emoteListeners.add(fn), () => emoteListeners.delete(fn))
 // fn({ userId, username, text, isGif, at, isLocalPlayer }) for every chat message in this room.
 export const onChat = (fn) => (chatListeners.add(fn), () => chatListeners.delete(fn))
@@ -528,13 +529,71 @@ export function attachChatBubble(THREE, root, text) {
 // fn(true) when an ad break starts (pause + mute), fn(false) when it ends.
 export const onAdBreak = (fn) => (breakListeners.add(fn), () => breakListeners.delete(fn))
 // Reports the screen now showing ('panel' | 'gameplay'), so Boxity places banners around it.
+// Banners must never cover the game: 'gameplay' shows none, and 'panel' shows a skyscraper only
+// on a side where it fits between the open window (`.win`) and the screen edge, clear of
+// Boxity's own toolbar/chat corner. No side fits (phones, small windows) = no banner at all.
 let currentScreen = null
-export function adScreen(type) {
+let screenType = null
+let reserved = []
+const AD_GAP = 12 // px between a banner and the window / screen edge
+const [AD_W, AD_H] = AD_SIDE_SIZE.split('x').map(Number)
+
+function panelSkips() {
+  const w = window.innerWidth
+  const h = window.innerHeight
+  const win = document.querySelector('.win-overlay.on .win')
+  // offsetWidth ignores the open animation's scale; the window sits centred.
+  const winW = win ? win.offsetWidth : Math.min(760, w * 0.94)
+  const side = (w - winW) / 2
+  const top = (h - AD_H) / 2 // middle-* slots are centred vertically
+  const fits = side >= AD_W + AD_GAP * 2 && top >= AD_GAP
+  const hitsReserved = (left) =>
+    reserved.some((a) => {
+      const ax = a.left || 0
+      const ay = a.top || 0
+      return left < ax + (a.width || 0) && left + AD_W > ax && top < ay + (a.height || 0) && top + AD_H > ay
+    })
+  const skip = AD_POSITIONS.filter((p) => p !== 'middle-left' && p !== 'middle-right')
+  if (!fits || hitsReserved(AD_GAP)) skip.push('middle-left')
+  if (!fits || hitsReserved(w - AD_GAP - AD_W)) skip.push('middle-right')
+  return skip
+}
+
+function applyScreen() {
   try {
-    currentScreen = sdk()?.ads?.screen?.(type) ?? null
+    const ads = sdk()?.ads
+    if (!ads?.screen) return
+    if (screenType === 'panel') {
+      const skip = panelSkips()
+      if (skip.length < AD_POSITIONS.length) {
+        currentScreen = ads.screen('panel', { skip, sizes: { 'middle-left': AD_SIDE_SIZE, 'middle-right': AD_SIDE_SIZE } }) ?? null
+        return
+      }
+    }
+    // Gameplay, or a window with no room beside it: no banner anywhere.
+    ads.hideScreen?.()
+    currentScreen = null
   } catch {
     currentScreen = null
   }
+}
+
+let adWatch = false
+export function adScreen(type) {
+  screenType = type
+  if (!adWatch && sdk()) {
+    adWatch = true
+    onReservedAreas((areas) => {
+      reserved = areas
+      if (screenType === 'panel') applyScreen()
+    })
+    let t = 0
+    window.addEventListener('resize', () => {
+      clearTimeout(t)
+      t = setTimeout(() => screenType === 'panel' && applyScreen(), 150)
+    })
+  }
+  applyScreen()
 }
 export const rewardedAvailable = () => {
   try {

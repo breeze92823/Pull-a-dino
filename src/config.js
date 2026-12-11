@@ -3,7 +3,10 @@
 import { CAL, CANYON_LENGTH, DINOS as ZONE_DINOS, ECON, ZONES as ZONE_LIST } from './zones.js'
 
 // --- Identity -------------------------------------------------------------
-export const GAME_SLUG = 'dino-harpoon' // slug registered on bloxity.io
+// The game's id on Boxity (bloxity.io/g/pull-a-dino, hosting id = LEGION_GAME_ID): the matchmaker,
+// leaderboards, emotes, ads and the room directory are all keyed by it. Storage keys below keep
+// their old 'dino-harpoon.' prefix so existing saves still load.
+export const GAME_SLUG = 'pull-a-dino'
 export const GAME_TITLE = 'Dino Harpoon'
 
 // Forces the Bloxity SDK and avatar CDN to be treated as unavailable (see .env.example).
@@ -215,8 +218,22 @@ export const SETTINGS = {
 // --- Boxity (bloxity.js) ----------------------------------------------------
 // Screens the ads layer knows (Legion.SDK.ads.declareScreens): the game's full-screen windows
 // are 'panel', walking the hub / throwing is 'gameplay'. No menu, lobby or results screens: the
-// game starts straight in the hub. Gameplay banners stay OFF (Boxity's default).
-export const AD_SCREENS = { panel: {}, gameplay: {} }
+// game starts straight in the hub. Gameplay banners stay OFF: nothing ever covers the world view.
+// Windows get skyscrapers only, beside the window (never over it), and bloxity.adScreen skips a
+// side that has no room for one (narrow screens, Boxity's toolbar/chat corner).
+export const AD_SIDE_SIZE = '160x600'
+export const AD_SCREENS = {
+  panel: {
+    show: true,
+    slots: [
+      { position: 'middle-left', sizes: [AD_SIDE_SIZE] },
+      { position: 'middle-right', sizes: [AD_SIDE_SIZE] },
+    ],
+  },
+  gameplay: { show: false },
+}
+// Every banner position the SDK knows (Legion.SDK.ads.screen skip list).
+export const AD_POSITIONS = ['top-left', 'top-center', 'top-right', 'middle-left', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right']
 // Leaderboards shown by Boxity (trophy button + game page). The server reports the scores
 // (backend boxity/reports.ts BOARDS: same ids); define() here is what shows the trophy button.
 export const LEADERBOARDS = [
@@ -540,6 +557,48 @@ export const WHEEL = {
 export const EXCLUSIVE_DINOS = [
   { id: 'shade-rex', zone: 'mud', name: 'Shade Rex', species: 'rex', odds: 50000, c: ['#2a1f4a', '#a98bff', '#ff5ad1'], hat: 'horns', glow: '#a77bff', size: 1.25 },
 ]
+// --- Eggs (egg stand, windows.js eggs(), eggs.js) ---------------------------------------
+// Every zone sells three eggs. Price and luck multiply the zone's base egg (zones.js
+// zone.egg). Golden and Rainbow unlock after hatching `unlock` eggs of that zone (any type).
+// Rainbow eggs can also hatch the zone's egg-only PRISMATIC dino.
+export const EGG_TYPES = [
+  { id: 'basic', name: 'Egg', price: 1, luck: 1, unlock: 0, color: null, icon: '🥚' },
+  { id: 'golden', name: 'Golden Egg', price: 6, luck: 3, unlock: 10, color: '#ffc63a', icon: '✨' },
+  { id: 'rainbow', name: 'Rainbow Egg', price: 25, luck: 10, unlock: 40, color: '#ff5ad1', icon: '🌈', prism: true },
+]
+// One-time hatch upgrades. The reference sells these as premium passes; here they cost cash
+// (project rule: nothing costs premium currency).
+export const EGG_PERKS = [
+  { id: 'triple', icon: '🥚', name: 'Triple Hatch', sub: 'Open 3 eggs at once', price: 100000 },
+  { id: 'octo', icon: '🧺', name: 'Octo Hatch', sub: 'Open 8 eggs at once', price: 25000000, needs: 'triple' },
+  { id: 'fast', icon: '⚡', name: 'Fast Hatch', sub: 'Skip the long reveal', price: 40000 },
+  { id: 'auto', icon: '🔁', name: 'Auto Hatch', sub: 'Keep hatching while you have cash', price: 2500000 },
+]
+// Lucky meter: every `every` eggs hatched, the next one rolls with `mult` x luck.
+export const EGG_LUCKY = { every: 50, mult: 5 }
+// Auto-delete may only be set for these rarities (RARITIES indices); a first find is always kept.
+export const EGG_DELETE_MAX = 5
+// Prismatic dinos: one per zone, only from that zone's Rainbow egg. A rainbow-painted copy of
+// the zone's secret, x PRISM_ODDS rarer (and so it earns more).
+export const PRISM_ODDS = 6
+const PRISM_COLORS = ['#ff5ad1', '#7dfff0', '#ffe04a', '#8f7bff', '#5effa0', '#ff8a3d']
+export const PRISM_DINOS = ZONE_LIST.map((z, i) => {
+  const top = ZONE_DINOS[z.id].reduce((a, b) => (b.odds > a.odds ? b : a))
+  const p = Math.pow(10, Math.floor(Math.log10(top.odds * PRISM_ODDS)) - 1)
+  return {
+    id: `${z.id}-prism`,
+    zone: z.id,
+    name: `Prismatic ${top.name}`,
+    species: top.species,
+    odds: Math.round((top.odds * PRISM_ODDS) / p) * p,
+    rarity: 7,
+    prism: true,
+    c: [PRISM_COLORS[i % 6], '#ffffff', PRISM_COLORS[(i + 2) % 6]],
+    hat: 'halo',
+    glow: PRISM_COLORS[(i + 1) % 6],
+    size: 1.35,
+  }
+})
 // Daily login rewards: a 7-day streak (miss a day and it starts over; after day 7 it loops).
 export const DAILY = [
   { day: 1, icon: '💵', name: 'CASH', sub: '10 min of income', kind: 'cash', minutes: 10, minCash: 500 },

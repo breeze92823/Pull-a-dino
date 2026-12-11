@@ -2,7 +2,7 @@
 // localStorage (debounced) and, for a signed-in player, to the game server (net.js: the
 // server's copy is the save, the browser's the offline fallback; the newer `savedAt` wins).
 // Everything that changes calls emit(kind) so the HUD and the plot can react without polling.
-import { BENCH, BEGINNER, CHEST, DAILY, DINOS, EXCLUSIVE_DINOS, GIFT, HARPOONS, INDEX_ZONE_BONUS, PENS, RARITIES, SAVE_KEY, SELL_SECS, TRAILS, WHEEL, ZONES } from './config.js'
+import { BENCH, BEGINNER, CHEST, DAILY, DINOS, EGG_DELETE_MAX, EXCLUSIVE_DINOS, GIFT, HARPOONS, INDEX_ZONE_BONUS, PENS, PRISM_DINOS, RARITIES, SAVE_KEY, SELL_SECS, TRAILS, WHEEL, ZONES } from './config.js'
 import { incomeFor } from './zones.js'
 import { knobs } from './knobs.js'
 
@@ -36,6 +36,10 @@ const fresh = () => ({
   wheelAt: WHEEL.freeEvery, // play-time s of the next free spin (offline only)
   tutorial: 0, // 0 throw, 1 place your dino, 2 unlock the bench, 3 bench press, 4 better harpoon, 5+ done
   stats: { throws: 0, best: 0, bestOdds: 0, earned: 0, perfect: 0 },
+  // Eggs (eggs.js): hatched = all time, zones = hatched per zone (unlocks Golden / Rainbow),
+  // lucky = eggs toward the next lucky hatch; perks owned (triple, octo, fast, auto) and their
+  // switches (fastOn, autoOn); del = RARITIES indices auto-sold on hatch.
+  eggs: { hatched: 0, zones: {}, lucky: 0, triple: false, octo: false, fast: false, auto: false, fastOn: true, autoOn: false, del: [] },
   settings: { music: 0.7, sfx: 0.9 },
 })
 
@@ -51,6 +55,7 @@ const serverNow = (r) => Date.now() + (r?.skew ?? 0)
 const byId = new Map()
 for (const zone of ZONES) for (const d of DINOS[zone.id]) byId.set(d.id, { ...d, zone: zone.id })
 for (const d of EXCLUSIVE_DINOS) byId.set(d.id, { ...d, exclusive: true })
+for (const d of PRISM_DINOS) byId.set(d.id, { ...d, exclusive: true })
 export const dinoDef = (id) => byId.get(id)
 export const allDinos = () => [...byId.values()]
 export const zoneDef = (id) => ZONES.find((z) => z.id === id)
@@ -139,7 +144,7 @@ export function applySave(data, keep = []) {
   const kept = Object.fromEntries(keep.map((k) => [k, S[k]]))
   const base = fresh()
   for (const k of Object.keys(S)) delete S[k]
-  Object.assign(S, base, data, { stats: { ...base.stats, ...data.stats }, settings: { ...base.settings, ...data.settings }, bench: { ...base.bench, ...data.bench }, daily: { ...base.daily, ...data.daily } }, kept)
+  Object.assign(S, base, data, { stats: { ...base.stats, ...data.stats }, settings: { ...base.settings, ...data.settings }, bench: { ...base.bench, ...data.bench }, daily: { ...base.daily, ...data.daily }, eggs: fixEggs({ ...base.eggs, ...data.eggs }) }, kept)
   doneCache = -1
   S.dinos = (Array.isArray(S.dinos) ? S.dinos : []).filter((d) => byId.has(d.id))
   fixHarpoons()
@@ -157,6 +162,13 @@ export function applySave(data, keep = []) {
   if (!S.dinos.some((d) => d.uid === S.carry && d.slot == null)) S.carry = null
   for (const kind of ['money', 'power', 'super', 'boosts', 'shop', 'dinos', 'carry', 'tutorial', 'daily']) listeners.get(kind)?.forEach((fn) => fn({}))
   listeners.get('lift')?.forEach((fn) => fn({ levels: 0 }))
+}
+function fixEggs(e) {
+  e.zones = e.zones && typeof e.zones === 'object' ? e.zones : {}
+  e.del = (Array.isArray(e.del) ? e.del : []).filter((r) => Number.isInteger(r) && r >= 0 && r <= EGG_DELETE_MAX)
+  if (!e.auto) e.autoOn = false
+  if (!e.triple) e.octo = false
+  return e
 }
 // Owned harpoons are always a run of tiers from 1 (the shop sells them in order): keep the
 // longest owned prefix of the catalog, and an owned equipped one. Old saves (the 6-harpoon

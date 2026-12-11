@@ -1,17 +1,20 @@
 // The director: everything that happens around a throw.
 //   explore -> (step on the pad) aim -> windup -> flight -> impact -> reveal -> back to aim
-//   explore -> hatch (an egg from the egg stand, same reveal) -> explore
+//   explore -> hatch (eggs from the egg stand: one egg = the same reveal; several, Fast Hatch
+//   or Auto Hatch = the quick hatch overlay, hatch.js) -> explore
 // It drives the cinematic camera, the throw poses, the held/flying harpoon, the
 // trail, the HUD readouts, the roll and the tutorial.
 import { CircleGeometry, Euler, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three'
-import { CAMERA, CANYON, DOCK, OFFERS, PAD, THROW, ZONES, AUTO_PRICE, INDEX_ZONE_BONUS } from './config.js'
-import { S, addDino, setCarry, boostMult, dinoDef, emit, harpoonDef, indexMult, on, priceFor, spend, standingLuck, takeNextLuck, trailDef, zoneDef } from './state.js'
+import { CAMERA, CANYON, DOCK, EGG_LUCKY, OFFERS, PAD, THROW, ZONES, AUTO_PRICE, INDEX_ZONE_BONUS } from './config.js'
+import { S, addDino, setCarry, boostMult, dinoDef, emit, harpoonDef, indexMult, money, on, priceFor, spend, standingLuck, takeNextLuck, trailDef, zoneDef } from './state.js'
 import { player, resetPlayer } from './player.js'
 import { inputState } from './input.js'
 import { endCinematic, setCinematic, syncYawToPlayer } from './camera.js'
 import { buildHarpoon, createTrail } from './harpoon.js'
 import { revealSteps, rollDino } from './roll.js'
 import { distForPower } from './zones.js'
+import { eggType, hatchEggs, maxHatch } from './eggs.js'
+import { createHatchOverlay } from './hatch.js'
 import { duckMusic, setCanyon, sfx } from './audio/index.js'
 
 const TUTORIAL = [
@@ -382,7 +385,7 @@ export function createDirector(d) {
   function startReveal(def, mode, at, extra = {}) {
     // After the placing step of the tutorial, new dinos drop onto a free spot by themselves.
     const firstPull = S.tutorial === 0 && mode === 'box'
-    const { rec, first, count, completed } = addDino(def.id)
+    const { rec, first, count, completed } = extra.added ?? addDino(def.id)
     duckMusic(true)
     hud.setMode('reveal')
     reveal
@@ -420,6 +423,7 @@ export function createDirector(d) {
           hud.setMode('explore')
           stopCine()
           showTutorial()
+          afterHatch()
         } else {
           flying.mesh.visible = false
           held.visible = true
@@ -429,6 +433,19 @@ export function createDirector(d) {
           hud.refreshOffers(offersActive)
         }
       })
+  }
+
+  // Auto Hatch: the same eggs again once the last hatch has finished, while the switch is on,
+  // no window is open and the cash lasts.
+  const hatchUi = createHatchOverlay()
+  let lastHatch = null // [zoneId, typeId, count] of the last hatch
+  function afterHatch() {
+    if (!lastHatch || !S.eggs.auto || !S.eggs.autoOn) return
+    const args = lastHatch
+    setTimeout(() => {
+      if (state !== 'explore' || d.windowsOpen?.() || !S.eggs.autoOn) return
+      api.hatch(...args)
+    }, 250)
   }
 
   showTutorial()
@@ -480,21 +497,65 @@ export function createDirector(d) {
       emit('shop')
       hud.toast(S.autoOn ? 'Auto Throw ON' : 'Auto Throw OFF', '#ffd23f')
     },
-    // An egg from the egg stand hatches in front of the player.
-    hatch(zoneId, free) {
-      if (state !== 'explore') return
+    // Eggs from the egg stand (eggs.js buys and rolls them). One egg without Fast Hatch plays
+    // the full reveal in front of the player; anything else uses the quick hatch overlay.
+    // Returns false when it could not start (busy, locked, or not enough cash).
+    hatch(zoneId, typeId = 'basic', count = 1) {
+      if (state !== 'explore') return false
       const zone = zoneDef(zoneId)
-      const luck = standingLuck() * zone.egg.luck
-      const def = rollDino(zoneId, luck)
-      const f = player.facing
-      const at = new Vector3(player.position.x + Math.sin(f) * 7, 0, player.position.z + Math.cos(f) * 7)
+      const type = eggType(typeId)
+      count = Math.min(count, maxHatch())
+      const auto = S.eggs.auto && S.eggs.autoOn
+      const res = hatchEggs(zoneId, typeId, count)
+      if (!res) {
+        sfx.deny()
+        hud.toast(auto && lastHatch ? 'Auto hatch stopped: not enough cash' : 'Not enough cash!', '#ff7a7a')
+        lastHatch = null
+        return false
+      }
+      lastHatch = [zoneId, typeId, count]
+      sfx.purchase()
       setState('hatch')
       player.frozen = true
-      playerGroup.visible = false // the reveal camera sits where the player stands
-      startCine()
-      sfx.boxRise()
-      startReveal(def, 'egg', at, { eggColor: zone.color })
-      if (free) hud.toast('Free egg!', '#4fb6ff')
+      const quick = count > 1 || auto || (S.eggs.fast && S.eggs.fastOn) || res[0].deleted
+      if (!quick) {
+        const f = player.facing
+        const at = new Vector3(player.position.x + Math.sin(f) * 7, 0, player.position.z + Math.cos(f) * 7)
+        playerGroup.visible = false // the reveal camera sits where the player stands
+        startCine()
+        sfx.boxRise()
+        if (res[0].lucky) hud.toast(`🍀 LUCKY HATCH! x${EGG_LUCKY.mult} luck`, '#7dff6a')
+        startReveal(res[0].def, 'egg', at, { eggColor: type.color ?? zone.color, added: res[0].added })
+        return true
+      }
+      hud.setMode('reveal')
+      duckMusic(true)
+      hatchUi
+        .play(res, {
+          type,
+          color: zone.color,
+          zoneName: zone.title,
+          fast: S.eggs.fast && S.eggs.fastOn,
+          auto,
+          stopAuto: () => {
+            S.eggs.autoOn = false
+            emit('eggs')
+          },
+        })
+        .then(() => {
+          duckMusic(false)
+          setState('explore')
+          player.frozen = false
+          hud.setMode('explore')
+          const kept = res.filter((r) => !r.deleted)
+          const sold = res.reduce((n, r) => n + r.sold, 0)
+          if (kept.length) hud.toast(`${kept.length} dino${kept.length > 1 ? 's' : ''} added to your hotbar${sold ? ` • auto-sold for ${money(sold)}` : ''}`, '#7fd3ff')
+          else if (sold) hud.toast(`Auto-sold for ${money(sold)}`, '#7dff6a')
+          for (const r of res) if (r.added.completed) zoneDoneToast(r.added.completed)
+          showTutorial()
+          afterHatch()
+        })
+      return true
     },
     // A dino won from the wheel or the daily rewards: same reveal as an egg. Outside the
     // hub (mid-throw) it just joins your collection.
@@ -514,6 +575,7 @@ export function createDirector(d) {
       playerGroup.visible = false
       startCine()
       sfx.boxRise()
+      lastHatch = null
       startReveal(def, 'egg', at, { eggColor: '#7a3cff' })
     },
     refreshEquip() {

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { ACESFilmicToneMapping, Clock, Group, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
 import { CAMERA, PLOTS, graphicsPreset, RENDER } from './config.js'
 import * as bloxity from './bloxity.js'
-import { install as installInput, onKey, setLockGate } from './input.js'
+import { install as installInput, onKey, releaseLook, setLockGate, setLookGate } from './input.js'
 import { installTouch } from './touch.js'
 import { createPlayerBody, interpolate as interpolatePlayer, player, resetPlayer, respawn } from './player.js'
 import { inCinematic, setCameraSensitivity, syncYawToPlayer, update as updateCamera } from './camera.js'
@@ -157,6 +157,10 @@ bloxity.onProportionsChanged(loadAvatar)
 
 // Emotes from Boxity's picker: played here and replicated; moving stops them.
 bloxity.onEmote((id) => {
+  if (!id) {
+    emotes?.stop()
+    return sendEmote('')
+  }
   if (director?.isBusy() || bench?.active) return
   emotes?.play(id)
   sendEmote(id)
@@ -202,9 +206,12 @@ const stationWheel = world.stations.find((s) => s.id === 'wheel')
 windows = createWindows({
   toast: (t, c) => hud.toast(t, c),
   // Boxity places ad banners around full-screen panels; back to gameplay when they close.
-  onOpen: () => bloxity.adScreen('panel'),
+  onOpen: () => {
+    releaseLook() // a window takes the cursor: no pointer lock, no camera drag
+    bloxity.adScreen('panel')
+  },
   onClose: () => bloxity.adScreen('gameplay'),
-  onHatch: (zoneId, free) => director.hatch(zoneId, free),
+  onHatch: (zoneId, typeId, count) => director.hatch(zoneId, typeId, count),
   setWheelSpinning: (on) => stationWheel && (stationWheel.spinning = on),
   setGraphics: (q) => applySetting('graphics_quality', q),
   onEquip: () => director.refreshEquip(),
@@ -229,6 +236,7 @@ bench = createBench({ scene, world, fx, hud, camera, playerGroup, getAnimator: (
 playerGroup.rotation.order = 'YXZ' // lying on the bench tips the body back, then turns it
 // The cursor is needed while aiming, lifting and during the reveal: no pointer lock then.
 setLockGate(() => !busy() && !windows.isOpen())
+setLookGate(() => !windows.isOpen())
 renderer.domElement.addEventListener('pointerdown', () => {
   if (bench.active) bench.tap()
   else if (director.isBusy()) director.onTap()
@@ -375,7 +383,7 @@ renderer.setAnimationLoop(() => {
   sendPose(player, animState())
   remotes.update(dt, p)
   remotePlots.update(dt)
-  if (busy() && document.pointerLockElement) document.exitPointerLock?.()
+  if ((busy() || windows.isOpen()) && document.pointerLockElement) document.exitPointerLock?.()
   checkStations()
   plot.update(dt, p, playerGroup, S.tutorial, busy())
   bench.update(dt, p, busy() || windows.isOpen())

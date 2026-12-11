@@ -24,6 +24,18 @@ let lockAllowed = () => true // the throw/reveal turn pointer lock off (the curs
 export function setLockGate(fn) {
   lockAllowed = fn
 }
+let lookAllowed = () => true // false while a window is open: the camera never turns then
+export function setLookGate(fn) {
+  lookAllowed = fn
+}
+// Gives the cursor back and stops any camera drag (a window just opened).
+export const lookOn = () => lookAllowed()
+export function releaseLook() {
+  orbiting = false
+  inputState.look.dx = 0
+  inputState.look.dy = 0
+  if (isLocked()) document.exitPointerLock?.()
+}
 const touch = { x: 0, z: 0, sprint: false }
 
 export const isLocked = () => !!canvas && document.pointerLockElement === canvas
@@ -87,7 +99,7 @@ export function install(showMenu, canvasEl) {
   })
   window.addEventListener('pointerdown', (e) => {
     const onWorld = e.target === canvas
-    if (e.button === 2 && !isLocked()) orbiting = true
+    if (e.button === 2 && !isLocked() && lookAllowed()) orbiting = true
     if (e.button === 0 && onWorld && e.pointerType === 'mouse') {
       // A click on the world takes the cursor (Esc gives it back; never on touch: there is no
       // cursor), also mid-race, where the click is a boost tap too. Until the lock lands (or where
@@ -101,6 +113,7 @@ export function install(showMenu, canvasEl) {
   })
   window.addEventListener('pointermove', (e) => {
     if (!orbiting && !isLocked()) return
+    if (!lookAllowed()) return releaseLook()
     inputState.look.dx += e.movementX || 0
     inputState.look.dy += e.movementY || 0
   })

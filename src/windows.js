@@ -1,8 +1,10 @@
 // Menu windows: one modal shell, one builder per window. Every price is cash.
 import './windows.css'
-import { AD_PLACEMENTS, AUTO_PRICE, CHEST, DAILY, DEFAULT_GRAPHICS, DINOS, GIFT, HARPOONS, INDEX_ZONE_BONUS, NEXT_THROW_LUCK, PENS, THROW, TRAILS, WHEEL, ZONES } from './config.js'
-import { S, remote, addBoost, addMoney, addNextLuck, claimDaily, dailyStatus, dinoDef, secsToTomorrow, wheelSecs, emit, income, nextHarpoon, incomeOf, money, plotDinos, priceFor, rarityOf, sellDino, sellPrice, short, slotPrice, spend, zonesComplete } from './state.js'
+import { AD_PLACEMENTS, AUTO_PRICE, CHEST, DAILY, DEFAULT_GRAPHICS, DINOS, EGG_DELETE_MAX, EGG_LUCKY, EGG_PERKS, EGG_TYPES, GIFT, HARPOONS, INDEX_ZONE_BONUS, NEXT_THROW_LUCK, PENS, RARITIES, THROW, TRAILS, WHEEL, ZONES } from './config.js'
+import { S, remote, addBoost, addMoney, addNextLuck, claimDaily, comma, dailyStatus, dinoDef, secsToTomorrow, wheelSecs, emit, income, nextHarpoon, incomeOf, money, plotDinos, priceFor, rarityOf, sellDino, sellPrice, short, slotPrice, spend, zonesComplete } from './state.js'
 import { thumb } from './dinos.js'
+import { buyPerk, eggChances, eggLuck, eggPerk, eggPrice, eggType, eggUnlocked, luckyLeft, maxHatch, zoneHatched } from './eggs.js'
+import { chanceText } from './hatch.js'
 import { harpoonThumb } from './harpoon.js'
 import { harpoonBought, harpoonEquipped, serverAdSpin, serverClaimDaily, serverSpin } from './net.js'
 import { rewardedAvailable, showRewarded } from './bloxity.js'
@@ -615,31 +617,140 @@ export function createWindows(deps) {
   }
 
   // --- Eggs ---
+  // Zone tabs on top; the three eggs of the selected zone (Basic / Golden / Rainbow) and the
+  // selected egg's contents with each dino's exact chance at your luck; HATCH x1 / x3 / x8;
+  // the lucky meter; the hatch perks (bought once with cash) and the auto-delete rarities.
+  let eggZoneId = null
+  let eggTypeId = 'basic'
   function eggs() {
-    frame('eggs', 'DINO EGGS', '#ff8a2e')
-    const list = el('div', 'egg-list', body)
-    // Eggs of every zone you have reached, plus a locked one for the next zone.
+    frame('eggs', 'DINO EGGS', '#ff8a2e', 'wide')
     const reached = ZONES.filter(zoneReached)
     const next = ZONES[reached.length]
-    for (const z of [...reached].reverse()) {
-      const card = el('div', 'egg-card', list)
-      card.style.setProperty('--zc', z.color)
-      el('div', 'egg', card)
-      el('b', '', card, `${z.title} Egg`)
-      el('span', '', card, `Hatches a ${z.name.toLowerCase()} dino • 🍀 x${z.egg.luck}`)
-      btn('buy', card, money(z.egg.price), (b) => {
-        if (!spend(z.egg.price)) return shakeEl(b)
-        sfx.purchase()
-        api.close()
-        deps.onHatch(z.id, false)
+    if (!reached.some((z) => z.id === eggZoneId)) eggZoneId = reached[reached.length - 1].id
+    const zone = ZONES.find((z) => z.id === eggZoneId)
+    let type = eggType(eggTypeId)
+    if (!eggUnlocked(zone, type)) type = EGG_TYPES[0]
+    const tabs = el('div', 'win-tabs zones', body)
+    let onTab = null
+    for (const z of reached) {
+      const t = btn(`tab ${z.id === zone.id ? 'on' : ''}`, tabs, z.title, () => {
+        eggZoneId = z.id
+        eggs()
       })
+      t.style.setProperty('--tc', z.color)
+      if (z.id === zone.id) onTab = t
     }
     if (next) {
-      const card = el('div', 'egg-card lock', list)
-      card.style.setProperty('--zc', next.color)
+      const t = btn('tab lock', tabs, `🔒 ${next.title}`, (b) => {
+        deps.toast(`Throw past ${Math.round(next.from)} m to unlock ${next.title} eggs`, '#ffd23f')
+        shakeEl(b)
+      })
+      t.style.setProperty('--tc', next.color)
+    }
+    requestAnimationFrame(() => onTab?.scrollIntoView({ block: 'nearest', inline: 'center' }))
+
+    // Lucky meter + totals.
+    const left = luckyLeft()
+    const meter = el('div', 'eg-meter', body)
+    el('div', 'eg-bar', meter, `<i style="width:${((EGG_LUCKY.every - left) / EGG_LUCKY.every) * 100}%"></i><em>🍀 ${left === 1 ? 'Next egg is a LUCKY HATCH!' : `Lucky hatch (x${EGG_LUCKY.mult} luck) in ${left} eggs`}</em>`)
+    el('span', '', meter, `🥚 ${comma(S.eggs.hatched)} hatched`)
+
+    const main = el('div', 'eg-main', body)
+    const types = el('div', 'eg-types', main)
+    for (const t of EGG_TYPES) {
+      const open = eggUnlocked(zone, t)
+      const card = btn(`eg-type ${t.id === type.id ? 'on' : ''} ${open ? '' : 'lock'}`, types, '', (b) => {
+        if (!open) return shakeEl(b)
+        eggTypeId = t.id
+        eggs()
+      })
+      card.style.setProperty('--ec', t.color ?? zone.color)
+      card.dataset.type = t.id
       el('div', 'egg', card)
-      el('b', '', card, `${next.title} Egg`)
-      el('span', '', card, `🔒 Throw past ${Math.round(next.from)} m to unlock`)
+      el('b', '', card, `${zone.title} ${t.name}`)
+      el('span', '', card, open ? `🍀 x${short(zone.egg.luck * t.luck)} luck • ${money(eggPrice(zone, t))}` : `🔒 Hatch ${t.unlock - zoneHatched(zone.id)} more ${zone.name.toLowerCase()} eggs`)
+    }
+
+    const luck = eggLuck(zone, type)
+    const pool = el('div', 'eg-pool', main)
+    el('div', 'eg-pool-head', pool, `<b>${type.icon} ${zone.title} ${type.name}</b><span>Your egg luck: 🍀 x${short(luck)}</span>`)
+    const grid = el('div', 'eg-grid', pool)
+    for (const { def, p } of eggChances(zone, type, luck)) {
+      const r = rarityOf(def)
+      const c = el('div', `card ${def.prism ? 'prism' : ''}`, grid)
+      c.style.setProperty('--rc', r.color)
+      el('img', '', c).src = thumb(def.id)
+      el('b', '', c, def.name)
+      el('span', 'odds', c, chanceText(p))
+      el('span', 'rar', c, def.prism ? 'PRISMATIC' : r.name)
+      if (S.found[def.id]) el('span', 'count', c, '✓')
+    }
+
+    // Hatch buttons.
+    const price = eggPrice(zone, type)
+    const acts = el('div', 'eg-acts', body)
+    for (const n of [1, 3, 8]) {
+      const owned = n <= maxHatch()
+      const perk = n === 3 ? 'triple' : 'octo'
+      const label = owned ? `HATCH x${n} • ${money(price * n)}` : `🔒 x${n} • ${eggPerk(perk).name}`
+      btn(`buy eg-hatch ${owned ? '' : 'own'}`, acts, label, (b) => {
+        if (!owned) {
+          deps.toast(`Buy ${eggPerk(perk).name} below to open ${n} eggs at once`, '#ffd23f')
+          return shakeEl(b)
+        }
+        if (S.money < price * n) {
+          deps.toast('Not enough cash!', '#ff7a7a')
+          return shakeEl(b)
+        }
+        api.close()
+        deps.onHatch(zone.id, type.id, n)
+      })
+    }
+
+    // Perks.
+    el('div', 'win-sec', body, 'Hatch upgrades')
+    const perks = el('div', 'eg-perks', body)
+    for (const p of EGG_PERKS) {
+      const owned = S.eggs[p.id]
+      const card = el('div', `eg-perk ${owned ? 'owned' : ''}`, perks)
+      el('i', '', card, p.icon)
+      el('div', 'info', card, `<b>${p.name}</b><span>${p.sub}</span>`)
+      const toggle = p.id === 'fast' ? 'fastOn' : p.id === 'auto' ? 'autoOn' : null
+      if (owned && toggle) {
+        btn(`buy ${S.eggs[toggle] ? 'eq' : 'own'}`, card, S.eggs[toggle] ? 'ON' : 'OFF', () => {
+          S.eggs[toggle] = !S.eggs[toggle]
+          emit('eggs')
+          sfx.press()
+          eggs()
+        })
+      } else if (owned) {
+        btn('buy own', card, 'OWNED ✓', (b) => shakeEl(b))
+      } else {
+        const locked = p.needs && !S.eggs[p.needs]
+        btn(`buy ${locked ? 'own' : ''}`, card, locked ? `🔒 ${eggPerk(p.needs).name} first` : money(p.price), (b) => {
+          if (!buyPerk(p.id)) return shakeEl(b)
+          sfx.purchase()
+          deps.toast(`${p.name} unlocked!`, '#7dff6a')
+          eggs()
+        })
+      }
+    }
+
+    // Auto-delete.
+    el('div', 'win-sec', body, 'Auto-delete <small>(sold the moment they hatch • new dinos are always kept)</small>')
+    const del = el('div', 'eg-del', body)
+    for (let i = 0; i <= EGG_DELETE_MAX; i++) {
+      const r = RARITIES[i]
+      const on = S.eggs.del.includes(i)
+      const chip = btn(`eg-chip ${on ? 'on' : ''}`, del, `${on ? '🗑️ ' : ''}${r.name}`, () => {
+        S.eggs.del = on ? S.eggs.del.filter((x) => x !== i) : [...S.eggs.del, i]
+        emit('eggs')
+        sfx.press()
+        const scroll = body.scrollTop
+        eggs()
+        body.scrollTop = scroll
+      })
+      chip.style.setProperty('--rc', r.color)
     }
   }
 

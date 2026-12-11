@@ -6,7 +6,7 @@
 //   buttons     - jump, sprint (toggle), camera mode, plus day-night/respawn
 import './touch.css'
 import { COARSE_POINTER, TOUCH } from './config.js'
-import { inputState, requestLock, setTouchMove, setTouchSprint } from './input.js'
+import { inputState, lookOn, requestLock, setTouchMove, setTouchSprint } from './input.js'
 
 const ICONS = {
   day: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>',
@@ -128,6 +128,7 @@ function installLook(zone) {
     const dy = e.clientY - f.y
     f.x = e.clientX
     f.y = e.clientY
+    if (!lookOn()) return // a window is open: the camera stays put
     if (fingers.size === 1) {
       inputState.look.dx += dx * TOUCH.lookScale
       inputState.look.dy += dy * TOUCH.lookScale

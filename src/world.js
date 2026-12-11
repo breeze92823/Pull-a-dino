@@ -598,9 +598,15 @@ export function buildWorld(scene) {
     } else if (s.id === 'eggs') {
       put(g, new CylinderGeometry(3.2, 3.4, 0.6, 24), M('#9a6a3a'), 0, 0.3, 0)
       put(g, new CylinderGeometry(2.8, 2.8, 0.1, 24), M('#c8a070'), 0, 0.62, 0)
-      // Three eggs on the stand (the first zones' colours); the window lists every zone's egg.
-      ZONES.slice(0, 3).forEach((z, i) => {
-        const egg = new Mesh(new SphereGeometry(0.8, 14, 12), M(z.color, { roughness: 0.4 }))
+      // The three egg types on the stand: Basic, Golden, Rainbow (its colour cycles).
+      const eggMats = [M(ZONES[0].color, { roughness: 0.4 }), M('#ffc63a', { metalness: 0.6, roughness: 0.25, emissive: '#7a4a00', emissiveIntensity: 0.25 }), M('#ff5ad1', { roughness: 0.3, emissive: '#ff5ad1', emissiveIntensity: 0.3 }).clone()]
+      const rainbow = eggMats[2]
+      animated.push((dt, t) => {
+        rainbow.color.setHSL((t * 0.15) % 1, 0.85, 0.6)
+        rainbow.emissive.copy(rainbow.color)
+      })
+      eggMats.forEach((mat, i) => {
+        const egg = new Mesh(new SphereGeometry(0.8, 14, 12), mat)
         egg.scale.set(1, 1.3, 1)
         egg.position.set(-1.8 + i * 1.8, 1.6, 0)
         egg.userData.live = true
